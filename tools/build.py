@@ -34,6 +34,8 @@ def export_sdk(check21):
         files = {name: ROOT / name for name in ('native/UiLoader.cpp', 'native/RnAmlUi.h',
                                                 'cmake/RnAmlUi.cmake', 'tools/embed.py')}
         files['lib/rn-aml-ui.jar'] = library
+        for name in ('README.md', 'docs/接入与原理.md', 'docs/验证与排错.md'):
+            files[name] = ROOT / name
         with ZipFile(BUILD / 'RnAmlUi-sdk.zip', 'w', ZIP_DEFLATED) as out:
             for name, path in files.items():
                 out.write(path, name)
