@@ -1,0 +1,71 @@
+"""把插件页面和生产 JAR 一起编成一份只读内嵌 UI。"""
+import argparse
+import os
+import re
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+
+def sdk():
+    home = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
+    if not home:
+        raise SystemExit('请设置 ANDROID_HOME')
+    return Path(home).resolve()
+
+
+def run(*args):
+    subprocess.run([str(a) for a in args], check=True)
+
+
+def javac(sources, output, platform=35, deps=()):
+    android = sdk() / f'platforms/android-{platform}/android.jar'
+    if not android.is_file():
+        raise SystemExit(f'缺少 {android}')
+    output.mkdir(parents=True, exist_ok=True)
+    run('javac', '--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-proc:none',
+        '-classpath', os.pathsep.join(map(str, [android, *deps])), '-d', output, *sorted(sources))
+
+
+def jar(classes, dest):
+    with ZipFile(dest, 'w') as archive:
+        for file in sorted(classes.rglob('*.class')):
+            archive.write(file, file.relative_to(classes).as_posix())
+
+
+def embed(src, library, entry, out):
+    if not re.fullmatch(r'[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+', entry, re.ASCII):
+        raise SystemExit('ENTRY 必须是页面类的完整包名和类名')
+    out.parent.mkdir(exist_ok=True, parents=True)
+    with TemporaryDirectory(dir=out.parent) as work:
+        tmp = Path(work)
+        classes = tmp / 'classes'
+        javac(src.rglob('*.java'), classes, deps=[library])
+        if not (classes / (entry.replace('.', '/') + '.class')).is_file():
+            raise SystemExit(f'未在页面源码中找到 {entry}')
+        pages = tmp / 'pages.jar'
+        jar(classes, pages)
+        run('java', '-cp', sdk() / 'build-tools/35.0.0/lib/d8.jar', 'com.android.tools.r8.D8',
+            '--release', '--min-api', 21, '--lib', sdk() / 'platforms/android-35/android.jar',
+            '--output', tmp, library, pages)
+        if len(list(tmp.glob('*.dex'))) != 1:
+            raise SystemExit('API 26 入口要求单 DEX，请缩减页面依赖')
+        dex = (tmp / 'classes.dex').read_bytes()
+        if not dex.startswith(b'dex\n035\0'):
+            raise SystemExit('预期 API 21 兼容的 DEX 035')
+        body = '\n'.join(','.join(map(str, dex[i:i+32])) + ',' for i in range(0, len(dex), 32))
+        generated = tmp / 'UiPayload.h'
+        generated.write_text(f'static constexpr char kEntry[] = "{entry}";\n'
+                             'alignas(8) static constexpr unsigned char kUiDex[] = {\n' + body + '\n};\n', encoding='ascii')
+        generated.replace(out)
+        print(f'{entry}: {len(dex)} bytes')
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('src', type=Path)
+    cli.add_argument('library', type=Path)
+    cli.add_argument('entry')
+    cli.add_argument('out', type=Path)
+    embed(**vars(cli.parse_args()))
