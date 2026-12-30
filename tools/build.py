@@ -26,8 +26,9 @@ def export_sdk(check21):
             compat.mkdir(parents=True)
             for part in (classes / 'dev/rnaml/ui').glob('WindowCompat*.class'):
                 shutil.copy(part, compat)
-            javac([p for p in sources if p.name != 'WindowCompat.java'], tmp / 'api21', 21, [tmp / 'compat'])
-            print('Android 21: UI OK')
+            base = [p for p in sources if p.name != 'WindowCompat.java']
+            javac([*base, *(ROOT / 'demo/aml/java').rglob('*.java')], tmp / 'api21', 21, [tmp / 'compat'])
+            print('Android 21: UI + Demo OK')
         library = tmp / 'rn-aml-ui.jar'
         jar(classes, library)
         files = {name: ROOT / name for name in ('native/UiLoader.cpp', 'native/RnAmlUi.h',

@@ -24,8 +24,11 @@ def javac(sources, output, platform=35, deps=()):
     if not android.is_file():
         raise SystemExit(f'缺少 {android}')
     output.mkdir(parents=True, exist_ok=True)
-    run('javac', '--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-proc:none',
-        '-classpath', os.pathsep.join(map(str, [android, *deps])), '-d', output, *sorted(sources))
+    # 让 java.* 也受 Android 平台约束。编译器需要的 lambda 桩不进入产物，D8 负责降级。
+    boot = os.pathsep.join(map(str, [android, sdk() / 'build-tools/35.0.0/core-lambda-stubs.jar']))
+    run('javac', '-source', '8', '-target', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-proc:none',
+        '-bootclasspath', boot, '-classpath', os.pathsep.join(map(str, deps)) or output,
+        '-d', output, *sorted(sources))
 
 
 def jar(classes, dest):
