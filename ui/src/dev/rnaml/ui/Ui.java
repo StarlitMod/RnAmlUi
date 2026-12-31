@@ -18,6 +18,8 @@ public final class Ui implements Application.ActivityLifecycleCallbacks {
         String title();
         String[] tabs();
         void build(Panel panel, int tab);
+        default boolean startOpen(Activity activity) { return false; }
+        default android.app.Dialog createWindow(Activity activity) { return null; }
         default void detached() {}
     }
 
@@ -95,6 +97,7 @@ public final class Ui implements Application.ActivityLifecycleCallbacks {
             if (!visible) root.hidePanel();
             a.addContentView(root, new ViewGroup.LayoutParams(-1, -1));
             root.requestApplyInsets();
+            if (visible && page.startOpen(a)) root.open();
             Log.i(TAG, "已挂载 " + page.getClass().getName());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
             Log.e(TAG, "挂载失败", ex);

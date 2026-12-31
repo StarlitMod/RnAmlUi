@@ -2,7 +2,7 @@
 #include <android/log.h>
 #include "Counter.h"
 
-MYMOD(dev.rnaml.demo, Rn UI Demo, 0.1.0, RnAmlUi)
+MYMOD(dev.rnaml.demo, Rn UI Catalog, 0.2.0, RnAmlUi)
 
 ON_MOD_LOAD() {
     if (!aml || !rnui::install(aml->GetJNIEnvironment(), aml->GetAppContextObject(), onEvent))

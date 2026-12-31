@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Rn UI 共存测试" android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+    <application android:label="Rn UI Catalog" android:theme="@style/Theme.Material3.DayNight.NoActionBar">
         <activity android:name="dev.rnaml.host.HostActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

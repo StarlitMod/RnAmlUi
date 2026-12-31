@@ -20,7 +20,7 @@ public final class Controls {
     public final Palette theme;
     private final ColorStateList tint;
 
-    Controls(LinearLayout body, Palette p) {
+    public Controls(LinearLayout body, Palette p) {
         this.body = body;
         theme = p;
         tint = new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{p.primary,p.outline});

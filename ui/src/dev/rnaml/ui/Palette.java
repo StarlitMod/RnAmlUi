@@ -11,10 +11,17 @@ import android.view.ContextThemeWrapper;
 public final class Palette {
     public final boolean dark;
     public final int surface, container, ink, muted, primary, onPrimary, selected, outline;
-    final Context context;
-    final float scale, font;
+    public final Context context;
+    final float scale;
+    public final float font;
+    private final float rounding;
 
     Palette(Context base, boolean dark, int accent, float scale, float font) {
+        this(base, dark, accent, scale, font, 1f);
+    }
+
+    public Palette(Context base, boolean dark, int accent, float scale, float font, float rounding) {
+        this.rounding = rounding;
         this.dark = dark;
         this.scale = scale;
         this.font = font;
@@ -46,7 +53,7 @@ public final class Palette {
     public GradientDrawable round(int color, int radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
-        d.setCornerRadius(unit(radius));
+        d.setCornerRadius(unit(radius) * rounding);
         return d;
     }
     RippleDrawable ripple(int color, int radius) {

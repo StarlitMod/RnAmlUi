@@ -6,6 +6,10 @@ extern "C" JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, vo
     rnui::install(activity->env,activity->clazz,onEvent);
 }
 
+extern "C" JNIEXPORT void JNICALL Java_dev_rnaml_host_HostActivity_openCatalog(JNIEnv* env, jobject) {
+    rnui::show(env);
+}
+
 extern "C" JNIEXPORT void JNICALL Java_dev_rnaml_host_HostActivity_install(JNIEnv* env, jobject activity) {
     rnui::install(env,activity,onEvent);
 }

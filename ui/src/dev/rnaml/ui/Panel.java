@@ -127,7 +127,14 @@ public final class Panel extends FrameLayout {
     public void refresh() { refresh(scroll.getScrollY()); }
     public void open() {
         setVisibility(VISIBLE);
-        if (sheet.getVisibility() == VISIBLE) return;
+        if (sheet.getVisibility() == VISIBLE || dialog != null) return;
+        Dialog window = runtime.page.createWindow(activity);
+        if (window != null) {
+            window.setOnDismissListener(d -> { if (dialog == window) dialog = null; });
+            window.show();
+            dialog = window;
+            return;
+        }
         LinearLayout content = (LinearLayout)scroll.getChildAt(0);
         if (content.getChildCount() == 0) {
             try { runtime.page.build(this,tab); }
