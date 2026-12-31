@@ -1,0 +1,29 @@
+<resources>
+    <string name="title">Rn UI Catalog</string>
+    <string name="back">返回</string><string name="theme">主题</string><string name="more">更多</string>
+    <string name="purpose">用途</string><string name="examples">示例</string><string name="done">完成</string>
+    <string name="home">组件目录</string><string name="reset">恢复默认主题</string>
+    <string name="reference">查看设计参考</string><string name="close">关闭目录</string>
+    <string name="no_browser">未找到浏览器</string>
+    <string-array name="settings"><item>显示模式</item><item>强调色</item><item>文字大小</item><item>形状</item></string-array>
+    <string-array name="modes"><item>跟随系统</item><item>浅色</item><item>深色</item></string-array>
+    <string-array name="colors"><item>海蓝</item><item>薄荷</item><item>莓红</item></string-array>
+    <string-array name="sizes"><item>小</item><item>标准</item><item>大</item></string-array>
+    <string-array name="shapes"><item>直角</item><item>微圆</item><item>圆润</item></string-array>
+    <category id="BUTTON" title="按钮" array="buttons">点击按钮执行一项操作。用填充色突出页面中最重要的操作。</category>
+    <category id="FAB" title="浮动操作按钮" samples="添加按钮|带文字的浮动按钮">突出当前页面最常用的操作，例如添加一项内容。</category>
+    <category id="CARD" title="卡片" samples="填充卡片|描边卡片">把同一主题的内容和操作放在一起。</category>
+    <category id="CHECK" title="复选框" array="checks">从一组选项中选择任意多项。</category>
+    <category id="SWITCH" title="开关" samples="独立开关|联动开关">立刻开启或关闭一项设置。</category>
+    <category id="RADIO" title="单选按钮" samples="竖排单选|横排单选">从一组互斥的选项中选出一项。</category>
+    <category id="SLIDER" title="滑动条" array="sliders">在一个范围内连续调节数值，或按固定步长选择。</category>
+    <category id="PROGRESS" title="进度指示器" array="progress_types">表示操作的完成比例，或提示操作还在进行。</category>
+    <category id="FIELD" title="输入框" array="fields">输入和编辑文字，必要时显示辅助信息。</category>
+    <category id="DIALOG" title="对话框" array="dialogs">在继续之前，请用户做出选择或确认。</category>
+    <category id="CHIP" title="标签" samples="筛选标签|单选标签">用紧凑的选项筛选内容或选择一个类别。</category>
+    <category id="TABS" title="选项卡" samples="双选项卡|三选项卡">在同一层级的内容之间切换。</category>
+    <category id="LIST" title="列表" samples="单行列表|双行列表">按顺序浏览相关内容，点按一行展开详情。</category>
+    <category id="MENU" title="菜单" samples="排序菜单|更多操作">在触发操作的位置附近展示一组命令。</category>
+    <category id="SNACK" title="消息条" samples="简短消息|撤销操作">短暂显示操作结果，可附带一次撤销操作。</category>
+    <category id="TYPE" title="文字样式" samples="标题与正文|字号对照">通过字号与字重区分标题、正文和标签。</category>
+</resources>
