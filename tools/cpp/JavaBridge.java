@@ -175,7 +175,8 @@ public final class JavaBridge {
             }
         } else {
             for (Method method : key.owner.getMethods()) {
-                if (method.getName().equals(key.name) && !method.isBridge()
+                // 非公开父类的公开方法可能只有编译器生成的桥接入口（例如 Material Slider）。
+                if (method.getName().equals(key.name)
                         && Modifier.isStatic(method.getModifiers()) == key.isStatic) {
                     consider(best, key.params, method.getParameterTypes());
                 }

@@ -41,7 +41,7 @@ std::string stringOf(JNIEnv* e, jbyteArray array) {
 }
 struct Lifetime {
     std::shared_ptr<std::atomic_bool> valid = std::make_shared<std::atomic_bool>(true);
-    ~Lifetime() { valid->store(false); }
+    ~Lifetime() { java::Expire(valid); }
 };
 }
 
@@ -53,6 +53,8 @@ struct PanelRuntime : std::enable_shared_from_this<PanelRuntime> {
         jlong parent;
     };
     std::string title;
+    bool fullscreen = false, open = true;
+    std::function<bool()> back;
     Node root;
     JavaVM* vm = nullptr;
     jclass renderer = nullptr;
@@ -98,8 +100,8 @@ struct PanelRuntime : std::enable_shared_from_this<PanelRuntime> {
             self.remove = method("remove", "(JJ)V");
             self.post = method("post", "(JJ)Z");
             self.dialog = method("dialog", "(J[B[B[B[BJ)V");
-            auto init = method("initialize", "([B)V");
-            e->CallStaticVoidMethod(cls, init, bytes(e, self.title));
+            auto init = method("initialize", "([BZZ)V");
+            e->CallStaticVoidMethod(cls, init, bytes(e, self.title), self.fullscreen, self.open);
             check(e);
             return java::Init(e, getClass("javaBridge"));
         } catch (const std::exception& ex) {
@@ -111,7 +113,9 @@ struct PanelRuntime : std::enable_shared_from_this<PanelRuntime> {
         auto e = env();
         Frame frame(e);
         auto& b = bindings.at(id);
-        auto& v = *b.view;
+        auto keep = b.view;
+        auto token = b.lifetime.valid;
+        auto& v = *keep;
         const jint values[] = {v.value, v.low, v.high, v.enabled, v.visible, v.width, v.height,
             v.weight, v.padding, v.margin, v.textSize, !!v.clicked};
         auto props = e->NewIntArray(12);
@@ -132,7 +136,7 @@ struct PanelRuntime : std::enable_shared_from_this<PanelRuntime> {
             bytes(e, v.kind), bytes(e, v.text), props, choices);
         check(e);
         if (!object) throw std::runtime_error("控件挂载失败");
-        if (!v.peer) v.peer = std::make_shared<java::Object>(java::Wrap(e, object, b.lifetime.valid));
+        if (*token && !v.peer) v.peer = std::make_shared<java::Object>(java::Wrap(e, object, token));
     }
     void mount(const Node& node, jlong parent) {
         if (disposed || ids.count(node.get())) return;
@@ -208,6 +212,7 @@ struct PanelRuntime : std::enable_shared_from_this<PanelRuntime> {
         }
         if (!gen || gen != generation) return false;
         if (event == 2) { detach(); return true; }
+        if (event == 10) return back && back();
         if (event == 8 || event == 9) {
             auto task = take(id);
             if (task && event == 8) task();
@@ -280,6 +285,9 @@ bool Panel::Show() const {
     auto session = std::make_shared<PanelRuntime>();
     session->root = root;
     session->title = title;
+    session->fullscreen = fullscreen;
+    session->open = open;
+    session->back = back;
     std::lock_guard<std::mutex> lock(lifecycle);
     if (active || !closing.empty()) return false;
     active = session;

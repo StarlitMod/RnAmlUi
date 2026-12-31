@@ -14,8 +14,16 @@ public:
     Panel& AddSlider(std::string label, int low, int high, int initial, std::function<void(int)> changed);
     Panel& AddButton(std::string label, std::function<void()> clicked);
     Panel& AddResetButton(std::string label, std::function<void()> clicked = {});
+    Panel& Fullscreen(std::function<bool()> onBack, bool startOpen = false) {
+        fullscreen = true;
+        open = startOpen;
+        back = std::move(onBack);
+        return *this;
+    }
     bool Show() const;
 private:
+    bool fullscreen = false, open = true;
+    std::function<bool()> back;
     std::string title;
     std::shared_ptr<Column> root;
 };

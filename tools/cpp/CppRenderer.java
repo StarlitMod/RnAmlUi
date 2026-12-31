@@ -65,7 +65,12 @@ public class CppRenderer implements Ui.Page {
 
     public static Class<?> renderer() { return CppRenderer.class; }
     public static Class<?> javaBridge() { return JavaBridge.class; }
-    public static void initialize(byte[] title) { heading = decode(title); }
+    private static boolean fullscreen, openInitially;
+    public static void initialize(byte[] title, boolean full, boolean open) {
+        heading = decode(title);
+        fullscreen = full;
+        openInitially = open;
+    }
 
     private static String decode(byte[] bytes) {
         return bytes == null ? "" : new String(bytes, StandardCharsets.UTF_8);
@@ -75,15 +80,59 @@ public class CppRenderer implements Ui.Page {
     @Override public String title() { return heading; }
     @Override public String[] tabs() { return new String[0]; }
     @Override public boolean startOpen(Activity activity) {
-        boolean open = first;
+        boolean open = first && openInitially;
         first = false;
         return open;
     }
 
+    @Override public Dialog createWindow(Activity activity) {
+        if (!fullscreen) return null;
+        return new Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar) {
+            private Mount content;
+            @Override protected void onCreate(android.os.Bundle state) {
+                super.onCreate(state);
+                Window w = getWindow();
+                w.setLayout(MATCH_PARENT, MATCH_PARENT);
+                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                w.setStatusBarColor(0);
+                w.setNavigationBarColor(0);
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false);
+                LinearLayout root = column(activity);
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+                    androidx.core.graphics.Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+                    v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                    return insets;
+                });
+                setContentView(root);
+                Prompt.immersive(w);
+                boolean dark = (activity.getResources().getConfiguration().uiMode & 0x30) == 0x20;
+                content = new Mount(new Controls(root, new Palette(activity, dark, 0, 1, 1)), 0, this);
+                attach(content);
+            }
+            @Override public void onWindowFocusChanged(boolean focused) {
+                super.onWindowFocusChanged(focused);
+                if (focused) Prompt.immersive(getWindow());
+            }
+            @Override public void onBackPressed() {
+                if (content == mount && content != null && signal(content.generation, 0, 10, 0, null, null)) return;
+                super.onBackPressed();
+            }
+            @Override protected void onStop() {
+                if (content == mount) detached();
+                super.onStop();
+            }
+        };
+    }
+
     @Override public void build(Panel panel, int tab) {
+        attach(new Mount(panel.controls(), panel.preferences.getInt("accent", 0), null));
+    }
+
+    private void attach(Mount next) {
         requireMain();
         detached();
-        mount = new Mount(panel);
+        mount = next;
         current = new WeakReference<>(mount);
         boolean built = false;
         try {
@@ -118,6 +167,36 @@ public class CppRenderer implements Ui.Page {
         return m != null && m.generation == generation ? m : null;
     }
 
+    private static Mount screen() {
+        requireMain();
+        Mount m = current.get();
+        if (m == null || m.window == null) throw new IllegalStateException("没有全屏窗口");
+        return m;
+    }
+
+    public static void closeWindow() { screen().window.dismiss(); }
+
+    // 返回值供 C++ 读取颜色与 dp。已挂载的 View 保留原主题，后续新建的 View 使用新主题。
+    public static Palette theme(boolean dark, int accent, float font, float rounding) {
+        Mount m = screen();
+        Context base = m.controls.theme.context;
+        Palette p = new Palette(base, dark, accent, 1, font, rounding);
+        m.theme = new MaterialContext(base, dark, accent);
+        m.window.getWindow().getDecorView().setBackgroundColor(p.primary);
+        return p;
+    }
+
+    public static void present(Dialog dialog) {
+        Mount m = screen();
+        if (m.prompt != null) m.prompt.cancel();
+        m.prompt = new Prompt(m.generation, 0);
+        m.prompt.show(dialog);
+    }
+
+    public static void restoreScroll(android.widget.ScrollView view, int y) {
+        view.post(() -> view.scrollTo(0, y));
+    }
+
     public static boolean post(long generation, long task) {
         return active(generation) != null && MAIN.post(() -> {
             if (active(generation) != null) signal(generation, task, 8, 0, null, null);
@@ -134,7 +213,7 @@ public class CppRenderer implements Ui.Page {
         if (node == null) {
             Node owner = m.nodes.get(parent);
             if (parent != 0 && (owner == null || owner.container == null)) return null;
-            node = new Node(m, id, parent, name, label);
+            node = new Node(m, id, parent, name, label, props[0]);
             if (owner == null) m.controls.add(node.outer);
             else owner.container.addView(node.outer, MATCH_PARENT, WRAP_CONTENT);
             (owner == null ? m.roots : owner.children).add(node);
@@ -162,16 +241,17 @@ public class CppRenderer implements Ui.Page {
     private static final class Mount {
         final long generation = ++sequence;
         final Controls controls;
-        final MaterialContext theme;
+        MaterialContext theme;
+        final Dialog window;
         final LongSparseArray<Node> nodes = new LongSparseArray<>();
         final ArrayList<Node> roots = new ArrayList<>();
         Prompt prompt;
         int dispatchDepth;
 
-        Mount(Panel panel) {
-            controls = panel.controls();
-            theme = new MaterialContext(controls.theme.context, controls.theme.dark,
-                    panel.preferences.getInt("accent", 0));
+        Mount(Controls controls, int accent, Dialog window) {
+            this.controls = controls;
+            this.window = window;
+            theme = new MaterialContext(controls.theme.context, controls.theme.dark, accent);
         }
 
         void forget(Node node) {
@@ -204,7 +284,7 @@ public class CppRenderer implements Ui.Page {
         return box;
     }
 
-    private static View javaView(MaterialContext context, String name) {
+    private static View javaView(Context context, String name) {
         try {
             return JavaBridge.resolve(name).asSubclass(View.class).getConstructor(Context.class)
                     .newInstance(context);
@@ -228,7 +308,7 @@ public class CppRenderer implements Ui.Page {
         boolean originalClickable;
         int[] previous;
 
-        Node(Mount m, long id, long parent, String kind, String text) {
+        Node(Mount m, long id, long parent, String kind, String text, int value) {
             generation = m.generation;
             this.id = id;
             this.parent = parent;
@@ -270,9 +350,9 @@ public class CppRenderer implements Ui.Page {
                     Slider slider = new Slider(ctx);
                     slider.setLabelBehavior(LabelFormatter.LABEL_GONE);
                     slider.setStepSize(1);
-                    slider.addOnChangeListener((v, value, user) -> {
+                    slider.addOnChangeListener((v, position, user) -> {
                         if (!user || updating) return;
-                        int n = Math.round(value);
+                        int n = Math.round(position);
                         showValue(n);
                         change(n);
                     });
@@ -348,7 +428,13 @@ public class CppRenderer implements Ui.Page {
                         }
                     };
                     break;
-                case "JavaView": view = javaView(ctx, text); break;
+                case "ScrollView": {
+                    android.widget.ScrollView scroll = new android.widget.ScrollView(ctx);
+                    scroll.setFillViewport(true);
+                    view = container = scroll;
+                    break;
+                }
+                case "JavaView": view = javaView(value == 0 ? ctx : new ContextThemeWrapper(ctx, value), text); break;
                 default: throw new IllegalArgumentException("未知控件：" + kind);
             }
             outer = wrapper == null ? view : wrapper;
@@ -577,7 +663,7 @@ public class CppRenderer implements Ui.Page {
             done = true;
             Mount m = active(generation);
             if (m != null && m.prompt == this) m.prompt = null;
-            signal(generation, task, accepted ? 8 : 9, 0, null, null);
+            if (task != 0) signal(generation, task, accepted ? 8 : 9, 0, null, null);
         }
 
         void cancel() {

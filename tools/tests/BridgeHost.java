@@ -9,7 +9,9 @@ public final class BridgeHost {
     private static native boolean signal(long generation, long id, int event, int n, byte[] text, Object extra);
     static Class<?> renderer() { return BridgeHost.class; }
     static Class<?> javaBridge() { return JavaBridge.class; }
-    static void initialize(byte[] title) { assert decode(title).equals("测试𠀀"); }
+    static void initialize(byte[] title, boolean fullscreen, boolean open) {
+        assert decode(title).equals("测试𠀀") && fullscreen && !open;
+    }
     static String decode(byte[] text) { return new String(text, StandardCharsets.UTF_8); }
     static final HashMap<String, Long> ids = new HashMap<>();
     static final HashMap<Long, String> labels = new HashMap<>();
@@ -28,6 +30,7 @@ public final class BridgeHost {
         System.load(args[0]);
         start();
         assert signal(1,0,1,0,null,null);
+        assert signal(1,0,10,0,null,null);
         long button = ids.get("Button"), slider = ids.get("Slider");
         assert signal(1,slider,4,-4,null,null);
         assert labels.get(button).equals("-4");

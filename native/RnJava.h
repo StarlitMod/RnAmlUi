@@ -83,8 +83,10 @@ Object New(const std::string& owner, const Args& args = {}, const Types& types =
 Object Static(const std::string& owner, const std::string& member,
               const Args& args = {}, const Types& types = {});
 Object Box(const Arg& value);
-// 窗口持有令牌，销毁前置 false。借用关系沿实例、参数及返回值传播。
+// Wrap 只弱引用原对象；实例和参数的令牌沿返回值传播，派生值在有效期内由 Object 强持有。
 Object Wrap(JNIEnv*, jobject, const std::shared_ptr<std::atomic_bool>& lifetime);
+// 窗口或借用范围结束时调用，置 false 并释放关联的派生强引用。可重复调用。
+void Expire(const std::shared_ptr<std::atomic_bool>& lifetime) noexcept;
 // 回调在 Java 调用线程同步执行，参数仅在本次回调中有效。返回 {} 表示 null 或 void。
 using Callback = std::function<Object(const std::string&, const std::vector<Object>&)>;
 Object Proxy(const std::string& iface, Callback callback);

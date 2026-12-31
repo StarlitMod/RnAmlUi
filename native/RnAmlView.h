@@ -89,10 +89,13 @@ private:
 class Column : public ViewGroup { public: Column() : ViewGroup("Column") {} };
 class Row : public ViewGroup { public: Row() : ViewGroup("Row") {} };
 class FrameLayout : public ViewGroup { public: FrameLayout() : ViewGroup("FrameLayout") {} };
+class ScrollView : public ViewGroup { public: ScrollView() : ViewGroup("ScrollView") {} };
 class Card : public ViewGroup { public: Card() : ViewGroup("Card") {} };
 class JavaView : public View {
 public:
-    explicit JavaView(std::string name) : View("JavaView", std::move(name)) {}
+    explicit JavaView(std::string name, int themeOverlay = 0) : View("JavaView", std::move(name)) {
+        value = themeOverlay;
+    }
     bool Valid() const override { return !text.empty(); }
 };
 class TextView : public View {

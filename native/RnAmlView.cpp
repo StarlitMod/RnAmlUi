@@ -25,6 +25,7 @@ ViewGroup::~ViewGroup() {
 }
 bool ViewGroup::AddView(const std::shared_ptr<View>& child) {
     if (!child || child->parent || child->update || (update && !child->Valid())) return false;
+    if (kind == "ScrollView" && !children.empty()) return false;
     for (View* p = this; p; p = p->Parent()) if (p == child.get()) return false;
     children.push_back(child);
     child->parent = this;

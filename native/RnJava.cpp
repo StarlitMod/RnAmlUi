@@ -144,17 +144,33 @@ std::string utf8(JNIEnv* e, jstring text) {
     return result;
 }
 
+bool alive(const Lifetimes& tokens) {
+    for (const auto& weak : tokens) {
+        auto t = weak.lock();
+        if (!t || !t->load()) return false;
+    }
+    return true;
+}
+
 struct Runtime {
     JavaVM* vm = nullptr;
     jclass bridge = nullptr;
     jmethodID invoke = nullptr, proxy = nullptr;
     std::mutex mutex;
     std::unordered_map<jlong, std::shared_ptr<Callback>> callbacks;
+    // 仅登记带令牌的派生强引用。键指向 Ref 内不再改动的令牌表，Ref 析构前在同一把锁下注销。
+    std::unordered_map<const Lifetimes*, jobject> derived;
+    jobject remove(const Lifetimes& tokens) {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto node = derived.extract(&tokens);
+        return node ? node.mapped() : nullptr;
+    }
     ~Runtime() {
-        if (bridge) {
-            Env env(vm);
-            if (env.e) env.e->DeleteGlobalRef(bridge);
-        }
+        if (!bridge) return;
+        Env env(vm);
+        if (!env.e) return;
+        for (const auto& entry : derived) env.e->DeleteGlobalRef(entry.second);
+        env.e->DeleteGlobalRef(bridge);
     }
 };
 using Session = std::shared_ptr<Runtime>;
@@ -168,10 +184,7 @@ Session session() {
 }
 
 void validate(const Lifetimes& tokens) {
-    for (const auto& weak : tokens) {
-        auto t = weak.lock();
-        if (!t || !t->load()) throw Failure("借用的 Java 对象已过期");
-    }
+    if (!alive(tokens)) throw Failure("借用的 Java 对象已过期");
 }
 
 // 同步反射中发生的回调错误也交还给最外层调用者，异步回调错误记录到调用线程。
@@ -227,10 +240,31 @@ void Shutdown() {
     retired.swap(old->callbacks);
 }
 
+void Expire(const Token& lifetime) noexcept {
+    if (!lifetime) return;
+    lifetime->store(false);
+    auto s = std::atomic_load(&active);
+    if (!s) return;
+    Env env(s->vm);
+    if (!env.e) return;
+    // 与登记、提升为局部引用互斥。任一来源失效就释放，包括旧调用方已置 false 的令牌。
+    std::lock_guard<std::mutex> lock(s->mutex);
+    for (auto it = s->derived.begin(); it != s->derived.end();) {
+        if (alive(*it->first)) {
+            ++it;
+        } else {
+            env.e->DeleteGlobalRef(it->second);
+            it = s->derived.erase(it);
+        }
+    }
+}
+
 struct Object::Ref {
     JavaVM* vm = nullptr;
     std::weak_ptr<Runtime> owner;
+    // 普通强引用和借用弱引用随 Ref 销毁，受令牌约束的强引用只放在 Runtime::derived。
     jobject handle = nullptr;
+    jweak borrowed = nullptr;
     Lifetimes tokens;
     jlong proxyId = 0;
     ~Ref() {
@@ -246,11 +280,14 @@ struct Object::Ref {
                 }
             }
         }
-        if (!handle) return;
+        if (!handle && !borrowed && !tokens.empty()) {
+            if (auto s = owner.lock()) handle = s->remove(tokens);
+        }
+        if (!handle && !borrowed) return;
         Env env(vm);
         if (!env.e) return;
-        if (tokens.empty()) env.e->DeleteGlobalRef(handle);
-        else env.e->DeleteWeakGlobalRef(static_cast<jweak>(handle));
+        if (borrowed) env.e->DeleteWeakGlobalRef(borrowed);
+        else env.e->DeleteGlobalRef(handle);
     }
 };
 
@@ -310,17 +347,31 @@ struct Access {
         else return T{};
     }
 
-    static Object hold(JNIEnv* e, const Session& s, jobject value, Lifetimes tokens = {}) {
+    static Object borrow(JNIEnv* e, const Session& s, jobject value, const Token& lifetime) {
         if (!value) return {};
-        validate(tokens);
         Object out;
         auto& ref = out.ref = std::make_shared<Object::Ref>();
         ref->vm = s->vm;
         ref->owner = s;
-        ref->tokens = std::move(tokens);
-        if (ref->tokens.empty()) ref->handle = e->NewGlobalRef(value);
-        else ref->handle = e->NewWeakGlobalRef(value);
-        require(e, ref->handle, "创建 Java 对象引用失败");
+        ref->tokens = {lifetime};
+        ref->borrowed = require(e, e->NewWeakGlobalRef(value), "创建 Java 弱引用失败");
+        return out;
+    }
+
+    static Object hold(JNIEnv* e, const Session& s, jobject value, Lifetimes tokens = {}) {
+        if (!value) return {};
+        Object out;
+        auto& ref = out.ref = std::make_shared<Object::Ref>();
+        ref->vm = s->vm;
+        ref->owner = s;
+        ref->handle = require(e, e->NewGlobalRef(value), "创建 Java 对象引用失败");
+        if (!tokens.empty()) {
+            std::lock_guard<std::mutex> lock(s->mutex);
+            validate(tokens);
+            ref->tokens = std::move(tokens);
+            s->derived.emplace(&ref->tokens, ref->handle);
+            ref->handle = nullptr;
+        }
         return out;
     }
 
@@ -330,8 +381,19 @@ struct Access {
         if (!obj.ref) return nullptr;
         auto& ref = *obj.ref;
         if (ref.owner.lock() != s) throw Failure("Java 对象所属的桥已关闭");
-        validate(ref.tokens);
-        auto value = require(e, e->NewLocalRef(ref.handle), "Java 对象已被回收");
+        jobject value;
+        if (ref.handle) {
+            value = e->NewLocalRef(ref.handle);
+        } else if (ref.borrowed) {
+            validate(ref.tokens);
+            value = e->NewLocalRef(ref.borrowed);
+        } else {
+            std::lock_guard<std::mutex> lock(s->mutex);
+            auto it = s->derived.find(&ref.tokens);
+            if (it == s->derived.end() || !alive(ref.tokens)) throw Failure("借用的 Java 对象已过期");
+            value = e->NewLocalRef(it->second);
+        }
+        require(e, value, "Java 对象已被回收");
         if (derived) {
             for (const auto& token : ref.tokens) {
                 auto same = [&](const auto& t) { return !t.owner_before(token) && !token.owner_before(t); };
@@ -424,7 +486,7 @@ Object Wrap(JNIEnv* env, jobject value, const Token& lifetime) {
     return Access::run<Object>([&](JNIEnv* e, const Session& s) {
         if (env != e) throw Failure("JNIEnv 不属于当前线程");
         if (!lifetime || !lifetime->load()) throw Failure("借用的 Java 对象已过期");
-        return Access::hold(e, s, value, {lifetime});
+        return Access::borrow(e, s, value, lifetime);
     });
 }
 Object Box(const Arg& value) { return Access::box(value); }
@@ -518,7 +580,10 @@ jobject JNICALL dispatch(JNIEnv* e, jclass sender, jlong id, jstring name, jobje
         Frame frame(e);
         if (!name) throw Failure("缺少代理方法名");
         auto member = utf8(e, name);
-        auto lifetime = std::make_shared<std::atomic_bool>(true);
+        struct CallbackLifetime {
+            Token token = std::make_shared<std::atomic_bool>(true);
+            ~CallbackLifetime() { Expire(token); }
+        } lifetime;
         std::vector<Object> args;
         auto count = values ? e->GetArrayLength(values) : 0;
         check(e);
@@ -526,14 +591,13 @@ jobject JNICALL dispatch(JNIEnv* e, jclass sender, jlong id, jstring name, jobje
         for (jsize i = 0; i < count; ++i) {
             auto arg = e->GetObjectArrayElement(values, i);
             check(e);
-            args.push_back(Access::hold(e, s, arg, {lifetime}));
+            args.push_back(Access::borrow(e, s, arg, lifetime.token));
             if (arg) e->DeleteLocalRef(arg);
         }
         auto result = (*fn)(member, args);
         check(e);
-        auto local = Access::local(e, s, result);
-        lifetime->store(false);
-        return frame.take(local);
+        // 先把返回值转交到外层 JNI 帧，再由作用域析构统一释放回调派生值（异常也会释放）。
+        return frame.take(Access::local(e, s, result));
     } catch (const std::exception& ex) { report(e, ex.what()); }
     catch (...) { report(e, "代理回调发生未知 C++ 异常"); }
     return nullptr;

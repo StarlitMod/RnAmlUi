@@ -29,6 +29,11 @@ public final class JavaBridgeTest {
         private void hidden() {}
     }
 
+    static class BaseSlider {
+        public float valueTo(float n) { return n; }
+    }
+    public static final class Slider extends BaseSlider {}
+
     public interface Callback {
         boolean enabled();
         char letter();
@@ -66,6 +71,7 @@ public final class JavaBridgeTest {
         String[] boxed = {"java.lang.Integer"};
         Lib lib = (Lib) invoke(null, owner, "<init>", null, number);
         equal(7, lib.value);
+        equal(100f, invoke(new Slider(), null, "valueTo", null, new Object[]{100f}));
         equal(-7, ((Lib) invoke(null, owner, "<init>", boxed, number)).value);
         equal(lib, invoke(lib, null, "self", null, null));
         equal(lib, invoke(null, owner, "first", new String[]{owner + "[]"}, new Object[]{new Lib[]{lib}}));

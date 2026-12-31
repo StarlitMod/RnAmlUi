@@ -10,6 +10,10 @@ struct Pair : Column {
     std::shared_ptr<Slider> slider = Add<Slider>("亮度", -10, 50, -5);
 };
 int main() {
+    auto scroll = std::make_shared<ScrollView>();
+    assert(scroll->Add<Column>() && !scroll->Add<Column>());
+    scroll->RemoveAllViews();
+    assert(scroll->Add<Row>());
     auto root = std::make_shared<Row>();
     auto a = root->Add<Pair>(), b = root->Add<Pair>();
     assert(!a->AddView(root) && !a->AddView(a) && !b->AddView(a->count));
