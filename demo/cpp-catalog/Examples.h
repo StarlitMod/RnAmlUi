@@ -218,8 +218,14 @@ inline void Catalog::examples(s::Group id, int index) {
                                        "floatingactionbutton.FloatingActionButton",WrapContent);
             call(fab,second ? "setText" : "setContentDescription",{s::add});
             call(fab,second ? "setIconResource" : "setImageResource",{resource("drawable","catalog_add")});
+            if (second) {
+                call(fab,"setTextSize",{0,std::stof(call(fab,"getTextSize").String())*font});
+                call(fab,"setMinHeight",{std::max(dp(48),call(fab,"getMinHeight").Int())});
+                call(fab,"setCornerRadius",{radius(24)});
+            }
             call(fab,"setOnClickListener",{listen(clickListener,[this,result](const string&,const Objects&) {
-                result->SetText(format(s::count_items,++count));
+                count = (count + 1) % 10000;
+                result->SetText(format(s::count_items,count));
                 return Object{};
             })});
             break;
@@ -304,7 +310,8 @@ inline void Catalog::examples(s::Group id, int index) {
         }
         case s::TABS: {
             auto tabs = content->Add<Tabs>(Labels(s::tabs.begin(),s::tabs.begin()+2+index));
-            tabs->SetTextSize(std::lround(14*font));
+            call(tabs->AndroidView(),"setTabMode",{checked(java::Static("com.google.android.material.tabs.TabLayout","#MODE_FIXED"))});
+            if (font != 1.f) tabs->SetTextSize(std::lround(14*font));
             auto result = output(s::content[0]);
             tabs->SetOnValueChangeListener([result](int n) { result->SetText(s::content.at(n)); });
             break;

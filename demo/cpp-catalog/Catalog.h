@@ -163,6 +163,14 @@ class Catalog : public FrameLayout {
         scroll = page->Add<ScrollView>();
         scroll->SetSize(Match,0);
         scroll->SetWeight(1);
+        // 关闭窗口时 OnDetached 已拿不到子控件，趁 Android 分离滚动区时保存位置。
+        if (sample < 0) {
+            call(scroll->AndroidView(),"addOnAttachStateChangeListener",{
+                listen("android.view.View$OnAttachStateChangeListener",[this](const string& method,const Objects&) {
+                    if (method == "onViewDetachedFromWindow") remember();
+                    return Object{};
+                })});
+        }
         auto body = scroll->Add<Column>();
         call(body->AndroidView(),"setGravity",{sample < 0 ? 49 : 17});
         call(body->AndroidView(),"setFocusableInTouchMode",{true});
