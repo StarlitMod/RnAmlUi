@@ -36,7 +36,46 @@ python tools/build.py
 
 `--sdk-only` 只导出 SDK。`--check21` 需要额外安装 Platform 21，用 5.0 的 android.jar 复编基础层（不含高版本分支、Material 和 Demo）。`--host-libs` 同时构建两个独立验证应用所需的库，APK 打包命令见 [验证与排错](docs/验证与排错.md)。
 
-## 接入已有插件
+## 只写 C++ 的 AML 面板
+
+在仓库根目录运行 `python tools/build.py --cpp-demo`。`build/RnAmlUi-cpp-demo.zip` 内的 `libRnPanel64.so` 和 `libRnPanel32.so` 按进程位数选一个。首次挂载自动展开，拖动标题移动，收起后点浮动入口重开。改动音量后点「查看设置」，再点「恢复默认」对照结果。示例只操作自己的设置，不修改游戏音频。
+
+已有 AML 插件解压 SDK 至 `vendor/RnAmlUi`，选一个唯一的入口全名，由工具生成页面：
+
+```sh
+python vendor/RnAmlUi/tools/material.py --cpp com.example.myplugin.SettingsPage build/panel.apk
+```
+
+```cmake
+include("${CMAKE_CURRENT_SOURCE_DIR}/vendor/RnAmlUi/cmake/RnAmlUi.cmake")
+rn_aml_ui(MyPlugin CPP_PANEL ENTRY com.example.myplugin.SettingsPage MATERIAL_APK build/panel.apk)
+```
+
+`MyPlugin` 需要能包含 `<mod/amlmod.h>`。在已有 `MYMOD` 的插件中加入以下代码；如果已有加载和卸载函数，合并函数体：
+
+```cpp
+#include "RnAmlPanel.h"
+namespace UI = rnui;
+
+ON_MOD_LOAD() {
+    static bool enabled = true;
+    static int volume = 80;
+    auto panel = UI::CreatePanel("提示音设置");
+    panel.AddSwitch("开启提示音", enabled, [](bool on) { enabled = on; });
+    panel.AddSlider("音量", 0, 100, volume, [](int n) { volume = n; });
+    panel.AddButton("查看设置", [] {
+        if (enabled) aml->ShowToast(false, "音量 %d%%", volume);
+        else aml->ShowToast(false, "提示音已关闭");
+    });
+    panel.AddResetButton("恢复默认");
+    if (!panel.Show() && aml) aml->ShowToast(false, "面板未打开");
+}
+ON_MOD_UNLOAD() { UI::Dispose(); }
+```
+
+完整示例见 `demo/cpp/Plugin.cpp`。面板声明和事件写在 C++，SDK 内部仍使用独立的官方 Material View 和 JNI。仅改控件文字、范围或业务逻辑时只需重编 SO。每个 SO 同时支持一个面板，回调在 Android 主线程执行，按值捕获需要保留的数据。详见 [接入与原理](docs/接入与原理.md)。
+
+## 自定义 Java 页面
 
 解压 SDK 至 `vendor/RnAmlUi`。入口是实现 `Ui.Page` 的公开 Java 类，使用插件独有的包名，将页面代码放在同包或子包下。构建官方组件时，先在插件工程运行：
 
