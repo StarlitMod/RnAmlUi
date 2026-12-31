@@ -160,11 +160,22 @@ def compare_host(file, host):
     print(f'{host.name}: host={len(other)}, plugin={len(plugin)}, overlap=0')
 
 
-def build(pages, entry, output, res=None, host=None):
+def build(pages, entry, output, res=None, host=None, cpp=False):
     if not re.fullmatch(r'[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+',entry,re.ASCII):
         raise ValueError('入口必须是完整 Java 类名')
     if any(entry.startswith(k+'.') for k in ROOTS):
         raise ValueError('请使用自己的入口包名，不能占用库的命名空间')
+    if cpp:
+        if pages is not None:
+            raise ValueError('--cpp 模式无需传页面目录')
+        package, cls = entry.rsplit('.', 1)
+        template = (ROOT / 'tools/PanelPage.java.in').read_text(encoding='utf-8')
+        with TemporaryDirectory() as work:
+            source = Path(work) / (cls + '.java')
+            source.write_text(template.replace('@PACKAGE@',package).replace('@CLASS@',cls), encoding='utf-8')
+            return build(Path(work), entry, output, res, host)
+    if pages is None:
+        raise ValueError('需要页面目录或 --cpp')
     names = mapping(entry)
     slash, dot = renamer(names,'/'), renamer(names,'.')
     project = ROOT / 'material'
@@ -212,7 +223,8 @@ def build(pages, entry, output, res=None, host=None):
 
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('pages',type=Path)
+    parser.add_argument('--cpp',action='store_true',help='使用 SDK 内置的 C++ 面板页面，省略 pages')
+    parser.add_argument('pages',type=Path,nargs='?')
     parser.add_argument('entry')
     parser.add_argument('output',type=Path)
     parser.add_argument('--res',type=Path)

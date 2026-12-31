@@ -90,7 +90,7 @@ jobject memory(JNIEnv* e, jobject parent) {
     return buffer ? e->NewObject(cls, ctor, buffer, parent) : nullptr;
 }
 
-bool bind(JNIEnv* e, jobject context, Event callback, const char*& stage) {
+bool bind(JNIEnv* e, jobject context, Event callback, detail::Prepare prepare, const char*& stage) {
     const auto start = Clock::now();
     stage = "平台类加载器";
     auto version = e->FindClass("android/os/Build$VERSION");
@@ -132,6 +132,13 @@ bool bind(JNIEnv* e, jobject context, Event callback, const char*& stage) {
     e->SetStaticObjectField(ui, resource, apk);
     if (e->ExceptionCheck()) return false;
 #endif
+    if (prepare) {
+        stage = "传入 C++ 面板声明";
+        auto entry = e->NewStringUTF(kEntry);
+        if (!entry) return false;
+        auto page = static_cast<jclass>(e->CallObjectMethod(loader, load, entry));
+        if (e->ExceptionCheck() || !page || !prepare(e, page)) return false;
+    }
     stage = "注册事件";
     JNINativeMethod methods[] = {{"event", "(II)I", reinterpret_cast<void*>(callback)}};
     if (e->RegisterNatives(ui, methods, 1) != JNI_OK) return false;
@@ -143,7 +150,8 @@ bool bind(JNIEnv* e, jobject context, Event callback, const char*& stage) {
 }
 
 enum Command { Install, Attach, Show, Hide, Dispose };
-bool request(JNIEnv* e, Command cmd, jobject context = nullptr, Event callback = nullptr) {
+bool request(JNIEnv* e, Command cmd, jobject context = nullptr, Event callback = nullptr,
+             detail::Prepare prepare = nullptr) {
     if (!e || e->ExceptionCheck()) return false;
     std::lock_guard<std::mutex> lock(gate);
     if (e->PushLocalFrame(32) != JNI_OK) {
@@ -153,7 +161,7 @@ bool request(JNIEnv* e, Command cmd, jobject context = nullptr, Event callback =
     const char* stage = "未安装";
     bool ok = false;
     const bool first = !bridge;
-    if (bridge || (cmd == Install && bind(e, context, callback, stage))) {
+    if (bridge ? !prepare : (cmd == Install && bind(e, context, callback, prepare, stage))) {
         stage = "提交主线程";
         auto entry = e->NewStringUTF(kEntry);
         auto arch = entry ? e->NewStringUTF(abi) : nullptr;
@@ -176,6 +184,13 @@ bool request(JNIEnv* e, Command cmd, jobject context = nullptr, Event callback =
 }
 }
 
+bool detail::installPanel(JNIEnv* e, jobject context, Event fn, Prepare prepare) {
+    return context && fn && prepare && request(e, Install, context, fn, prepare);
+}
+bool detail::isCurrent(JNIEnv* e, jclass sender) {
+    std::lock_guard<std::mutex> lock(gate);
+    return bridge && e->IsSameObject(bridge, sender);
+}
 bool install(JNIEnv* e, jobject context, Event fn) { return context && fn && request(e, Install, context, fn); }
 bool attach(JNIEnv* e, jobject activity) { return activity && request(e, Attach, activity); }
 bool show(JNIEnv* e) { return request(e, Show); }

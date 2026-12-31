@@ -11,4 +11,10 @@ __attribute__((visibility("hidden"))) bool attach(JNIEnv*, jobject activity);
 __attribute__((visibility("hidden"))) bool show(JNIEnv*);
 __attribute__((visibility("hidden"))) bool hide(JNIEnv*);
 __attribute__((visibility("hidden"))) bool dispose(JNIEnv*);
+
+namespace detail {
+using Prepare = bool (*)(JNIEnv*, jclass entry);
+__attribute__((visibility("hidden"))) bool installPanel(JNIEnv*, jobject, Event, Prepare);
+__attribute__((visibility("hidden"))) bool isCurrent(JNIEnv*, jclass);
+}
 }

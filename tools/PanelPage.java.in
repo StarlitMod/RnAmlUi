@@ -1,0 +1,108 @@
+package @PACKAGE@;
+
+import android.app.Activity;
+import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.slider.LabelFormatter;
+import com.google.android.material.slider.Slider;
+import dev.rnaml.ui.Controls;
+import dev.rnaml.ui.MaterialContext;
+import dev.rnaml.ui.Panel;
+import dev.rnaml.ui.Ui;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+
+/** 每个插件的加载器独立保存声明和当前值，不保存窗口或原生指针。 */
+public final class @CLASS@ implements Ui.Page {
+    private static String heading;
+    private static final ArrayList<Item> items = new ArrayList<>();
+    private static final int SWITCH = 1, SLIDER = 2, BUTTON = 3, RESET = 4;
+    private boolean first = true;
+
+    private static final class Item {
+        final int kind, low, high, initial, id;
+        final String label;
+        int value;
+
+        Item(String label, int kind, int low, int high, int initial) {
+            this.label = label;
+            this.kind = kind;
+            this.low = low;
+            this.high = high;
+            this.initial = value = initial;
+            id = items.size();
+        }
+
+        void change(int next) {
+            if (value == next) return;
+            value = next;
+            Ui.event(id, next);
+        }
+    }
+
+    // JNI 在第一次挂载前按声明顺序调用。标准 UTF-8 可保留补充平面字符。
+    private static void declare(byte[] text, int kind, int low, int high, int initial) {
+        String label = new String(text, StandardCharsets.UTF_8);
+        if (kind == 0) heading = label;
+        else items.add(new Item(label, kind, low, high, initial));
+    }
+
+    @Override public boolean accepts(Activity activity) { return true; }
+    @Override public String title() { return heading; }
+    @Override public String[] tabs() { return new String[0]; }
+    @Override public boolean startOpen(Activity activity) {
+        boolean open = first;
+        first = false;
+        return open;
+    }
+
+    @Override public void build(Panel panel, int tab) {
+        Controls controls = panel.controls();
+        MaterialContext theme = new MaterialContext(controls.theme.context, controls.theme.dark,
+                panel.preferences.getInt("accent", 0));
+        for (Item item : items) {
+            switch (item.kind) {
+                case SWITCH:
+                    MaterialSwitch toggle = controls.add(new MaterialSwitch(theme));
+                    toggle.setText(item.label);
+                    toggle.setMinHeight(controls.theme.dp(48));
+                    toggle.setChecked(item.value != 0);
+                    toggle.setOnCheckedChangeListener((v, checked) -> item.change(checked ? 1 : 0));
+                    break;
+                case SLIDER:
+                    TextView value = controls.row(item.label, Integer.toString(item.value));
+                    Slider slider = controls.add(new Slider(theme));
+                    slider.setContentDescription(item.label);
+                    slider.setValueFrom(item.low);
+                    slider.setValueTo(item.high);
+                    slider.setStepSize(1);
+                    slider.setValue(item.value);
+                    slider.setLabelBehavior(LabelFormatter.LABEL_GONE);
+                    slider.addOnChangeListener((view, n, user) -> {
+                        if (!user) return;
+                        item.change(Math.round(n));
+                        value.setText(Integer.toString(item.value));
+                    });
+                    break;
+                case BUTTON:
+                case RESET:
+                    MaterialButton button = controls.add(new MaterialButton(item.kind == RESET
+                            ? new android.view.ContextThemeWrapper(theme, dev.rnaml.material.R.style.RnOutlined)
+                            : theme));
+                    button.setText(item.label);
+                    button.setOnClickListener(v -> {
+                        if (item.kind == RESET) {
+                            for (Item other : items) {
+                                if (other.kind == SWITCH || other.kind == SLIDER) other.change(other.initial);
+                            }
+                            panel.refresh();
+                        }
+                        Ui.event(item.id, 0);
+                    });
+                    break;
+                default: throw new IllegalStateException("无法识别的面板控件");
+            }
+        }
+    }
+}

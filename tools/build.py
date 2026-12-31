@@ -32,7 +32,8 @@ def export_sdk(check21):
         library = tmp / 'rn-aml-ui.jar'
         jar(classes, library)
         files = {name: ROOT / name for name in ('native/UiLoader.cpp', 'native/RnAmlUi.h',
-                                                'cmake/RnAmlUi.cmake', 'tools/embed.py')}
+                                                'native/RnAmlPanel.h', 'native/RnAmlPanel.cpp',
+                                                'cmake/RnAmlUi.cmake', 'tools/embed.py', 'tools/PanelPage.java.in')}
         files['lib/rn-aml-ui.jar'] = library
         for name in ('material/build.gradle', 'material/settings.gradle', 'material/gradle.properties',
                      'material/AndroidManifest.xml', 'tools/material.py'):
@@ -52,26 +53,29 @@ def export_sdk(check21):
     print(f'SDK: {SDK}')
 
 
-def native(abi, host):
+def native(abi, host, cpp=False):
     tools = sdk() / 'cmake/3.22.1/bin'
     suffix = '.exe' if os.name == 'nt' else ''
     cmake = tools / ('cmake' + suffix)
     ndk = sdk() / 'ndk/25.2.9519653'
-    target = 'host' if host else 'aml'
+    target = 'host' if host else 'cpp' if cpp else 'aml'
     folder = BUILD / target / abi
-    run(cmake, '-G', 'Ninja', '-S', ROOT / 'demo/aml', '-B', folder,
+    package = BUILD / ('panel.apk' if cpp else 'catalog.apk')
+    source = ROOT / ('demo/cpp' if cpp else 'demo/aml')
+    run(cmake, '-G', 'Ninja', '-S', source, '-B', folder,
         '-DCMAKE_BUILD_TYPE=Release', '-DANDROID_PLATFORM=android-21', '-DANDROID_STL=c++_static',
         f'-DANDROID_ABI={abi}', f'-DCMAKE_TOOLCHAIN_FILE={ndk / "build/cmake/android.toolchain.cmake"}',
         f'-DCMAKE_MAKE_PROGRAM={tools / ("ninja" + suffix)}', f'-DPython3_EXECUTABLE={sys.executable}',
-        f'-DRN_UI_SDK={SDK}', f'-DRN_TEST_HOST={"ON" if host else "OFF"}',
-        f'-DRN_MATERIAL_APK={BUILD / "catalog.apk"}')
+        f'-DRN_UI_SDK={SDK}', f'-DRN_MATERIAL_APK={package}',
+        *([] if cpp else [f'-DRN_TEST_HOST={"ON" if host else "OFF"}']))
     run(cmake, '--build', folder, '--parallel', 4)
-    name = 'libUiHost.so' if host else f'libRnUiDemo{ABIS[abi]}.so'
+    prefix = 'RnPanel' if cpp else 'RnUiDemo'
+    name = 'libUiHost.so' if host else f'lib{prefix}{ABIS[abi]}.so'
     file = folder / name
     data = file.read_bytes()
     if data[:4] != b'\x7fELF' or int.from_bytes(data[18:20], 'little') != {'arm64-v8a':183, 'armeabi-v7a':40, 'x86_64':62}[abi]:
         raise ValueError(f'{file}: ELF 架构错误')
-    if data.count((BUILD / 'catalog.apk').read_bytes()) != 1:
+    if data.count(package.read_bytes()) != 1:
         raise ValueError(f'{file}: 未找到唯一的组件包')
     if host:
         dest = BUILD / 'hostlibs' / abi
@@ -85,22 +89,26 @@ if __name__ == '__main__':
     cli.add_argument('--check21', action='store_true', help='额外使用 API 21 android.jar 编译')
     cli.add_argument('--sdk-only', action='store_true', help='仅导出 SDK')
     cli.add_argument('--host-libs', action='store_true', help='也构建测试宿主所用的原生库')
+    cli.add_argument('--cpp-demo', action='store_true', help='改为构建纯 C++ 接入示例')
     args = cli.parse_args()
     BUILD.mkdir(exist_ok=True)
     export_sdk(args.check21)
-    if not args.sdk_only or args.host_libs:
+    if args.host_libs or (not args.sdk_only and not args.cpp_demo):
         run(sys.executable, SDK / 'tools/material.py', ROOT / 'demo/aml/java',
             'dev.rnaml.demo.DemoPage', BUILD / 'catalog.apk', '--res', ROOT / 'demo/aml/res')
     if not args.sdk_only:
-        files = [native(abi, False) for abi in ABIS]
-        with ZipFile(BUILD / 'RnAmlUi-demo.zip', 'w', ZIP_DEFLATED) as out:
+        if args.cpp_demo:
+            run(sys.executable, SDK / 'tools/material.py', '--cpp', 'dev.rnaml.cppdemo.SettingsPage', BUILD / 'panel.apk')
+        files = [native(abi, False, args.cpp_demo) for abi in ABIS]
+        archive = BUILD / ('RnAmlUi-cpp-demo.zip' if args.cpp_demo else 'RnAmlUi-demo.zip')
+        with ZipFile(archive, 'w', ZIP_DEFLATED) as out:
             for file in files:
                 out.write(file, 'mods/' + file.name)
             out.write(ROOT / 'third_party/aml/LICENSE', 'AML-LICENSE.txt')
             out.write(ROOT / 'third_party/Apache-2.0.txt', 'Apache-2.0.txt')
             out.write(ROOT / 'third_party/NOTICE.txt', 'NOTICE.txt')
-            out.write(BUILD / 'catalog.dependencies.txt', 'dependencies.txt')
-        print('AML:', BUILD / 'RnAmlUi-demo.zip')
+            out.write(BUILD / ('panel.dependencies.txt' if args.cpp_demo else 'catalog.dependencies.txt'), 'dependencies.txt')
+        print('AML:', archive)
     if args.host_libs:
         for arch in [*ABIS, 'x86_64']:
             native(arch, True)
