@@ -102,8 +102,9 @@ final class Catalog extends Dialog {
         w.setLayout(MATCH_PARENT, MATCH_PARENT);
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         w.setStatusBarColor(0);
-        w.setNavigationBarColor(0xff101319);
-        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        w.setNavigationBarColor(0);
+        if (android.os.Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+        immersive(w);
         root = new FrameLayout(getContext());
         root.setOnApplyWindowInsetsListener((v, i) -> {
             v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(),
@@ -112,6 +113,27 @@ final class Catalog extends Dialog {
         });
         setContentView(root);
         render(false);
+    }
+
+    private static void immersive(Window window) {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController bars = window.getDecorView().getWindowInsetsController();
+            if (bars != null) {
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                bars.hide(WindowInsets.Type.systemBars());
+            }
+        } else {
+            View decor = window.getDecorView();
+            decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) immersive(getWindow());
     }
 
     @Override protected void onStop() {
@@ -196,11 +218,7 @@ final class Catalog extends Dialog {
         root.removeAllViews();
         sheet = null;
         root.setBackgroundColor(p.primary);
-        if (android.os.Build.VERSION.SDK_INT >= 23) {
-            View decor = getWindow().getDecorView();
-            int flag = 0x2000; // Android 6.0 起支持浅色状态栏。
-            decor.setSystemUiVisibility((decor.getSystemUiVisibility() & ~flag) | (p.dark ? flag : 0));
-        }
+        immersive(getWindow());
         LinearLayout page = box(false), bar = box(true);
         root.addView(page, MATCH_PARENT, MATCH_PARENT);
         page.setBackgroundColor(p.surface);
@@ -355,6 +373,8 @@ final class Catalog extends Dialog {
     void present(Dialog dialog) {
         child = dialog;
         dialog.setOnDismissListener(d -> { if (child == d) child=null; });
+        immersive(dialog.getWindow());
         dialog.show();
+        immersive(dialog.getWindow());
     }
 }
