@@ -37,15 +37,17 @@ def jar(classes, dest):
             archive.write(file, file.relative_to(classes).as_posix())
 
 
-def embed(src, library, entry, out):
+def embed(src, library, entry, out, cpp=False):
     if not re.fullmatch(r'[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+', entry, re.ASCII):
         raise SystemExit('ENTRY 必须是页面类的完整包名和类名')
+    if cpp and not src.is_file():
+        raise SystemExit('--cpp 需要已打包的 C++ 组件包，不能嵌入页面目录')
     out.parent.mkdir(exist_ok=True, parents=True)
     if src.is_file():
         # 由汇编器直接嵌入构建产物，避免将数 MB 的资源包展开成 C++ 整数列表。
         import hashlib
         from material import verify
-        bridge = verify(src, entry)
+        bridge = verify(src, entry, cpp)
         payload = src.read_bytes()
         name = hashlib.sha256(payload).hexdigest()
         if any(c in src.resolve().as_posix() for c in ('"', '\n', '\r')):
@@ -90,6 +92,7 @@ kUiDex:
 
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--cpp', action='store_true', help='要求组件包使用 C++ 面板模式')
     cli.add_argument('src', type=Path)
     cli.add_argument('library', type=Path)
     cli.add_argument('entry')

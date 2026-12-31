@@ -33,12 +33,14 @@ def export_sdk(check21):
         jar(classes, library)
         files = {name: ROOT / name for name in ('native/UiLoader.cpp', 'native/RnAmlUi.h',
                                                 'native/RnAmlPanel.h', 'native/RnAmlPanel.cpp',
+                                                'native/RnAmlView.h', 'native/RnAmlView.cpp',
+                                                'native/RnJava.h', 'native/RnJava.cpp',
                                                 'cmake/RnAmlUi.cmake', 'tools/embed.py', 'tools/PanelPage.java.in')}
         files['lib/rn-aml-ui.jar'] = library
         for name in ('material/build.gradle', 'material/settings.gradle', 'material/gradle.properties',
                      'material/AndroidManifest.xml', 'tools/material.py'):
             files[name] = ROOT / name
-        for folder in ('material/java', 'material/res'):
+        for folder in ('material/java', 'material/res', 'tools/cpp'):
             for file in (ROOT / folder).rglob('*'):
                 if file.is_file():
                     files[file.relative_to(ROOT).as_posix()] = file
@@ -98,7 +100,8 @@ if __name__ == '__main__':
             'dev.rnaml.demo.DemoPage', BUILD / 'catalog.apk', '--res', ROOT / 'demo/aml/res')
     if not args.sdk_only:
         if args.cpp_demo:
-            run(sys.executable, SDK / 'tools/material.py', '--cpp', 'dev.rnaml.cppdemo.SettingsPage', BUILD / 'panel.apk')
+            run(sys.executable, SDK / 'tools/material.py', '--cpp', 'dev.rnaml.cppdemo.SettingsPage', BUILD / 'panel.apk',
+                '--dependency', 'com.google.code.gson:gson:2.10.1', '--relocate', 'com.google.gson')
         files = [native(abi, False, args.cpp_demo) for abi in ABIS]
         archive = BUILD / ('RnAmlUi-cpp-demo.zip' if args.cpp_demo else 'RnAmlUi-demo.zip')
         with ZipFile(archive, 'w', ZIP_DEFLATED) as out:

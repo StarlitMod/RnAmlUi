@@ -6,6 +6,7 @@ Material 组件包使用以下项目的二进制发行物，确切版本以同�
 - Guava ListenableFuture、Error Prone annotations：Google / 各项目贡献者
 - Kotlin 标准库、kotlinx.coroutines、JetBrains annotations：JetBrains / 各项目贡献者
 - JSpecify annotations：JSpecify contributors
+- C++ 控件树示例另使用 Gson 2.10.1：Google Inc. / Gson contributors
 
 上述 Maven 依赖的项目许可为 Apache License 2.0，见 Apache-2.0.txt。
 RnAmlUi 对随包类、类名引用、资源及服务描述进行了命名空间迁移，使用 D8 转换字节码并重新封装为插件内置资源包。原项目未为本改造提供背书。

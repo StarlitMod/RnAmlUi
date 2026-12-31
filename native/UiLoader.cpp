@@ -139,9 +139,11 @@ bool bind(JNIEnv* e, jobject context, Event callback, detail::Prepare prepare, c
         auto page = static_cast<jclass>(e->CallObjectMethod(loader, load, entry));
         if (e->ExceptionCheck() || !page || !prepare(e, page)) return false;
     }
-    stage = "注册事件";
-    JNINativeMethod methods[] = {{"event", "(II)I", reinterpret_cast<void*>(callback)}};
-    if (e->RegisterNatives(ui, methods, 1) != JNI_OK) return false;
+    if (callback) {
+        stage = "注册事件";
+        JNINativeMethod methods[] = {{"event", "(II)I", reinterpret_cast<void*>(callback)}};
+        if (e->RegisterNatives(ui, methods, 1) != JNI_OK) return false;
+    }
     post = e->GetStaticMethodID(ui, "post", "(ILandroid/content/Context;Ljava/lang/String;Ljava/lang/String;IJ)Z");
     if (!post) return false;
     bridge = static_cast<jclass>(e->NewGlobalRef(ui));
@@ -184,12 +186,8 @@ bool request(JNIEnv* e, Command cmd, jobject context = nullptr, Event callback =
 }
 }
 
-bool detail::installPanel(JNIEnv* e, jobject context, Event fn, Prepare prepare) {
-    return context && fn && prepare && request(e, Install, context, fn, prepare);
-}
-bool detail::isCurrent(JNIEnv* e, jclass sender) {
-    std::lock_guard<std::mutex> lock(gate);
-    return bridge && e->IsSameObject(bridge, sender);
+bool detail::installPanel(JNIEnv* e, jobject context, Prepare prepare) {
+    return context && prepare && request(e, Install, context, nullptr, prepare);
 }
 bool install(JNIEnv* e, jobject context, Event fn) { return context && fn && request(e, Install, context, fn); }
 bool attach(JNIEnv* e, jobject activity) { return activity && request(e, Attach, activity); }

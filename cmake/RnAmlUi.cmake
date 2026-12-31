@@ -28,14 +28,20 @@ function(rn_aml_ui target)
         message(FATAL_ERROR "页面目录为空：${src}")
     endif()
     # 删除页面文件或更换入口类也需要重新生成 DEX。
-    file(GENERATE OUTPUT "${out}/inputs.txt" CONTENT "${UI_ENTRY}\n${pages}\n")
+    set(mode)
+    if(UI_CPP_PANEL)
+        set(mode --cpp)
+    endif()
+    file(GENERATE OUTPUT "${out}/inputs.txt" CONTENT "${UI_ENTRY}\n${pages}\n${mode}\n")
     add_custom_command(OUTPUT "${out}/UiPayload.h"
-        COMMAND "${Python3_EXECUTABLE}" "${root}/tools/embed.py" "${src}" "${jar}" "${UI_ENTRY}" "${out}/UiPayload.h"
+        COMMAND "${Python3_EXECUTABLE}" "${root}/tools/embed.py" ${mode} "${src}" "${jar}" "${UI_ENTRY}" "${out}/UiPayload.h"
         DEPENDS "${jar}" "${root}/tools/embed.py" "${out}/inputs.txt" ${pages} VERBATIM)
     # 每个插件独立编译，避免多个 SO 的同名符号互相绑定。
     target_sources(${target} PRIVATE "${root}/native/UiLoader.cpp" "${out}/UiPayload.h")
     if(UI_CPP_PANEL)
-        target_sources(${target} PRIVATE "${root}/native/RnAmlPanel.cpp")
+        target_sources(${target} PRIVATE "${root}/native/RnAmlPanel.cpp"
+            "${root}/native/RnAmlView.cpp" "${root}/native/RnJava.cpp")
+        target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fexceptions>")
     endif()
     target_include_directories(${target} PRIVATE "${root}/native" "${out}")
     target_compile_features(${target} PRIVATE cxx_std_17)
