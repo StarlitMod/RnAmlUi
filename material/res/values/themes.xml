@@ -1,0 +1,25 @@
+<resources>
+    <style name="RnDay" parent="Theme.Material3.Light.NoActionBar" />
+    <style name="RnNight" parent="Theme.Material3.Dark.NoActionBar" />
+    <style name="RnOutlined" parent="ThemeOverlay.Material3" >
+        <item name="materialButtonStyle">@style/Widget.Material3.Button.OutlinedButton</item>
+    </style>
+    <style name="RnTonal" parent="ThemeOverlay.Material3">
+        <item name="materialButtonStyle">@style/Widget.Material3.Button.TonalButton</item>
+    </style>
+    <style name="RnText" parent="ThemeOverlay.Material3">
+        <item name="materialButtonStyle">@style/Widget.Material3.Button.TextButton</item>
+    </style>
+    <style name="RnRaised" parent="ThemeOverlay.Material3">
+        <item name="materialButtonStyle">@style/Widget.Material3.Button.ElevatedButton</item>
+    </style>
+    <style name="RnField" parent="ThemeOverlay.Material3">
+        <item name="textInputStyle">@style/Widget.Material3.TextInputLayout.OutlinedBox</item>
+    </style>
+    <style name="RnBlue" parent=""><item name="colorPrimary">#214F9D</item><item name="colorOnPrimary">#FFFFFF</item><item name="colorPrimaryContainer">#D7E5FF</item></style>
+    <style name="RnMint" parent=""><item name="colorPrimary">#00695D</item><item name="colorOnPrimary">#FFFFFF</item><item name="colorPrimaryContainer">#B6F2E6</item></style>
+    <style name="RnRose" parent=""><item name="colorPrimary">#93345D</item><item name="colorOnPrimary">#FFFFFF</item><item name="colorPrimaryContainer">#FFD9E6</item></style>
+    <style name="RnBlueDark" parent=""><item name="colorPrimary">#A7C8FF</item><item name="colorOnPrimary">#102337</item><item name="colorPrimaryContainer">#28436C</item></style>
+    <style name="RnMintDark" parent=""><item name="colorPrimary">#6CDFC9</item><item name="colorOnPrimary">#102337</item><item name="colorPrimaryContainer">#154C45</item></style>
+    <style name="RnRoseDark" parent=""><item name="colorPrimary">#FFB1CB</item><item name="colorOnPrimary">#102337</item><item name="colorPrimaryContainer">#622941</item></style>
+</resources>

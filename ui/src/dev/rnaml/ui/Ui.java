@@ -25,6 +25,7 @@ public final class Ui implements Application.ActivityLifecycleCallbacks {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Ui current;
+    static String resourceFile;
     static final String TAG = "RnAmlUi";
     public final String abi;
     public final int dexBytes;
