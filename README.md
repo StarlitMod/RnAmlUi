@@ -111,6 +111,6 @@ Material 版在构建时迁移依赖包名，运行时使用独立类加载器�
 
 ## 兼容性与许可
 
-目标最低 Android 5.0（API 21）。Java 目录在 Android 16 ARM64 独立应用和 AML 主菜单有实测记录。C++ 目录已完成双 ARM 构建和桌面交互对照，真机画面、输入及 AML 宿主行为仍需验证。详见 [验证与排错](docs/验证与排错.md)。
+目标最低 Android 5.0（API 21）。C++ 和 Java 目录已在 Android 16 ARM64 真机上并装对照，实测了范围滑动条、输入框和主题切换。Java 目录另有 AML 主菜单实测记录，C++ 目录仍需在 AML 宿主中验证。详见 [验证与排错](docs/验证与排错.md)。
 
 再分发请保留 `third_party/Apache-2.0.txt`、`third_party/NOTICE.txt`、实际依赖清单及适用的上游声明。AML 示例包另附公开接口头的 MIT 许可。新增依赖需单独核对许可。第三方许可不为 RnAmlUi 自有代码授权。
