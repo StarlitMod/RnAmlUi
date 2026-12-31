@@ -1,3 +1,4 @@
 AndroidModLoader 的公开插件开发头，MIT，许可原文见同目录 LICENSE。
 来源：Rn_SAMP f960cab5a，app/src/main/cpp/AndroidModLoader/mod/ 下的 amlmod.h、iaml.h、interface.h。
-仅用于编译 demo/aml，RnAmlUi 本身不需要 AML。更换目标加载器时应核对其公开头与接口版本。
+demo/aml、demo/cpp 和 demo/cpp-catalog 的 AML 插件入口使用这些头文件。C++ 面板默认通过 AML 取得 JNI 环境和上下文；独立 NativeActivity 目录使用 RNUI_NATIVE_HOST，直接传入环境和 Activity，不依赖 AML。
+开发 SDK 不含这些头文件。更换目标加载器时应核对其公开头与接口版本。
