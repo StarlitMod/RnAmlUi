@@ -24,6 +24,7 @@ android {
         if (!sdkJar.exists()) java.srcDir '../ui/src'
         res.srcDirs = ['res']
         if (providers.gradleProperty('rnRes').isPresent()) res.srcDir file(providers.gradleProperty('rnRes').get())
+        else if (!providers.gradleProperty('rnPages').isPresent()) res.srcDir '../demo/aml/res'
     }
     buildTypes.release { minifyEnabled false }
     lint { checkReleaseBuilds false }

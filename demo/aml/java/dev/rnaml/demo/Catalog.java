@@ -14,6 +14,10 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import dev.rnaml.ui.Controls;
 import dev.rnaml.ui.Palette;
+import dev.rnaml.ui.MaterialContext;
+import dev.rnaml.ui.Ui;
+import dev.rnaml.material.R;
+import com.google.android.material.button.MaterialButton;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -46,6 +50,19 @@ final class Catalog extends Dialog {
 
         final String title, description;
         final String[] examples;
+        String[] samples(MaterialContext context) {
+            int id;
+            switch (this) {
+                case BUTTON: id=R.array.buttons; break;
+                case FIELD: id=R.array.fields; break;
+                case CHECK: id=R.array.checks; break;
+                case PROGRESS: id=R.array.progress_types; break;
+                case SLIDER: id=R.array.sliders; break;
+                case DIALOG: id=R.array.dialogs; break;
+                default: return examples;
+            }
+            return context.getResources().getStringArray(id);
+        }
         Item(String title, String description, String... examples) {
             this.title = title;
             this.description = description;
@@ -61,6 +78,8 @@ final class Catalog extends Dialog {
     private ScrollView scroll;
     private View sheet;
     Palette p;
+    MaterialContext material;
+    int radius(int dp) { return Math.round(p.dp(dp) * new float[]{0, .36f, 1}[shape]); }
     private float font;
     private int mode, color, size, shape;
     private Dialog child;
@@ -167,6 +186,13 @@ final class Catalog extends Dialog {
         boolean night = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         font = new float[]{0.88f, 1, 1.18f}[size];
         p = new Palette(activity, mode == 0 ? night : mode == 2, color, 1, font, new float[]{0, .36f, 1}[shape]);
+        if (material == null || picker) {
+            material = new MaterialContext(activity, p.dark, color);
+            if (MaterialButton.class.getClassLoader() != Ui.class.getClassLoader())
+                throw new IllegalStateException("组件与页面加载器不一致");
+            android.util.Log.i("RnAmlUi", MaterialButton.class.getName() + " / " +
+                    material.getResources().getResourcePackageName(R.style.RnDay));
+        }
         root.removeAllViews();
         sheet = null;
         root.setBackgroundColor(p.primary);
@@ -183,7 +209,7 @@ final class Catalog extends Dialog {
         bar.setPadding(dp(4),0,dp(4),0);
         Item item = state.group < 0 ? null : Item.values()[state.group];
         if (item != null) icon(bar, -1, "返回", this::onBackPressed);
-        String title = item == null ? "Rn UI Catalog" : state.sample < 0 ? item.title : item.examples[state.sample];
+        String title = item == null ? "Rn UI Catalog" : state.sample < 0 ? item.title : item.samples(material)[state.sample];
         TextView name = label(title, 21, p.onPrimary);
         name.setTypeface(Typeface.create("sans-serif-medium", 0));
         name.setPadding(dp(item == null ? 16 : 6), dp(6), 0, dp(6));
@@ -251,13 +277,14 @@ final class Catalog extends Dialog {
         c.section("用途");
         c.text(item.description).setLineSpacing(dp(4),1);
         c.section("示例").setPadding(0,dp(20),0,dp(6));
-        for (int i=0; i<item.examples.length; i++) {
+        String[] samples = item.samples(material);
+        for (int i=0; i<samples.length; i++) {
             final int index = i;
             LinearLayout link = box(true);
             link.setMinimumHeight(dp(68));
             link.setPadding(dp(18),dp(12),dp(12),dp(12));
             link.setBackground(border(p.surface,14));
-            link.addView(label(item.examples[i],16,p.ink),new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
+            link.addView(label(samples[i],16,p.ink),new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
             link.addView(new Preview(p,-4),dp(24),dp(24));
             click(link,() -> go(item.ordinal(),index));
             c.add(link);
@@ -308,6 +335,7 @@ final class Catalog extends Dialog {
     private void saveTheme(boolean picker) {
         remember();
         prefs.edit().putInt("mode",mode).putInt("color",color).putInt("shape",shape).putInt("size",size).apply();
+        material = null;
         render(picker);
     }
     private void menu(View anchor, Item item) {

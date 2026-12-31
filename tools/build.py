@@ -89,7 +89,7 @@ if __name__ == '__main__':
     export_sdk(args.check21)
     if not args.sdk_only or args.host_libs:
         run(sys.executable, SDK / 'tools/material.py', ROOT / 'demo/aml/java',
-            'dev.rnaml.demo.DemoPage', BUILD / 'catalog.apk')
+            'dev.rnaml.demo.DemoPage', BUILD / 'catalog.apk', '--res', ROOT / 'demo/aml/res')
     if not args.sdk_only:
         files = [native(abi, False) for abi in ABIS]
         with ZipFile(BUILD / 'RnAmlUi-demo.zip', 'w', ZIP_DEFLATED) as out:
