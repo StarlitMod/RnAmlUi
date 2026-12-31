@@ -2,6 +2,13 @@
 
 Android AML 插件 UI 库和可交互的组件目录。每个插件按进程位数分发一个 SO，里面包含页面、组件、资源和 JNI 回调。宿主可以没有 DEX，也可以有自己的 Material、AndroidX 和 Kotlin。目标最低 Android 5.0（API 21）；目前官方组件版实测为 Android 16 ARM64。
 
+## 宿主没有 DEX，谁来加载界面？
+
+- **零 DEX 测试应用**：清单使用系统 `android.app.NativeActivity` 和 `android:hasCode="false"`。系统加载 `libUiHost.so`，调用 `ANativeActivity_onCreate`。这一路没有 AML。
+- **实际 AML 插件**：宿主已有的 AML 加载 `mods` 中的插件 SO，进入 `ON_MOD_LOAD`。插件从 AML 获取 JNI 环境和应用上下文。在 GTASA 2.10 ARM64 的主菜单已验证可以打开并关闭目录。
+
+两条路径都调用 `rnui::install`。官方版的 DEX 和资源表随 SO 一起交付，运行时写入应用私有代码缓存，由独立的 `DexClassLoader` 和 `MaterialContext` 读取。宿主无需合并插件的类或资源。
+
 ## 先试目录
 
 独立测试应用启动后直接进入目录。点组件缩略图查看用途，再点示例实际操作。右上角调色板切换明暗、强调色、字号与形状。可试「按钮 → 填充按钮」的图标和禁用状态、「滑动条 → 范围滑动条」的双滑块、「输入框 → 描边与字数限制」的计数与错误提示。浮动按钮的添加次数由 C++ 回传。
