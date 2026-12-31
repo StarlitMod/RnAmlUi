@@ -7,7 +7,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import java.lang.ref.WeakReference;
 
@@ -96,10 +98,17 @@ public final class Ui implements Application.ActivityLifecycleCallbacks {
             owner = a;
             root = new Panel(a, this);
             if (!visible) root.hidePanel();
-            a.addContentView(root, new ViewGroup.LayoutParams(-1, -1));
+            // 游戏从启动页切到渲染画面时会替换整个 content，入口应和内容区平级。
+            View decor = a.getWindow().getDecorView();
+            if (decor instanceof FrameLayout) {
+                ((FrameLayout) decor).addView(root, new FrameLayout.LayoutParams(-1, -1));
+            } else {
+                a.addContentView(root, new ViewGroup.LayoutParams(-1, -1));
+            }
             root.requestApplyInsets();
             if (visible && page.startOpen(a)) root.open();
-            Log.i(TAG, "已挂载 " + page.getClass().getName());
+            Log.i(TAG, "已挂载 " + page.getClass().getName() + " / " + a.getClass().getName()
+                    + " / " + root.getParent().getClass().getSimpleName());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
             Log.e(TAG, "挂载失败", ex);
             detach();
