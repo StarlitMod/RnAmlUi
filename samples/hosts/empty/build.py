@@ -1,6 +1,9 @@
 """仅链接框架 Manifest 和 JNI 库；跳过会生成 R.class 的 Android Gradle 插件。"""
+import argparse
 import os
 import subprocess
+import xml.etree.ElementTree as ET
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -16,12 +19,31 @@ def run(*args):
 
 
 if __name__ == '__main__':
-    libs = sorted((BUILD / 'hostlibs').glob('*/libUiHost.so'))
-    if not libs:
-        raise SystemExit('请先执行 python tools/build.py --host-libs')
-    unsigned, aligned, apk = [BUILD / name for name in ('empty-unsigned.apk','empty-aligned.apk','empty-debug.apk')]
-    run(TOOLS / ('aapt2'+EXE), 'link', '-I', SDK / 'platforms/android-35/android.jar',
-        '--manifest', HERE / 'AndroidManifest.xml', '-o', unsigned)
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--cpp-catalog', action='store_true', help='打包独立的 C++ 目录')
+    cpp = cli.parse_args().cpp_catalog
+    if cpp:
+        libs = [BUILD / 'cpp-catalog-host' / abi / 'libUiHost.so' for abi in ('arm64-v8a','armeabi-v7a')]
+        if not all(lib.is_file() for lib in libs):
+            raise SystemExit('请先执行 python tools/build.py --cpp-catalog --cpp-host')
+    else:
+        libs = sorted((BUILD / 'hostlibs').glob('*/libUiHost.so'))
+        if not libs:
+            raise SystemExit('请先执行 python tools/build.py --host-libs')
+    prefix = 'cpp-catalog' if cpp else 'empty'
+    unsigned, aligned, apk = [BUILD / f'{prefix}-{kind}.apk' for kind in ('unsigned','aligned','debug')]
+    with TemporaryDirectory(dir=BUILD) as tmp:
+        manifest = HERE / 'AndroidManifest.xml'
+        if cpp:
+            android = 'http://schemas.android.com/apk/res/android'
+            ET.register_namespace('android', android)
+            tree = ET.parse(manifest)
+            tree.getroot().set('package', 'dev.rnaml.host.cppcatalog')
+            tree.find('application').set(f'{{{android}}}label', 'Rn UI Catalog C++')
+            manifest = Path(tmp) / 'AndroidManifest.xml'
+            tree.write(manifest, encoding='utf-8')
+        run(TOOLS / ('aapt2'+EXE), 'link', '-I', SDK / 'platforms/android-35/android.jar',
+            '--manifest', manifest, '-o', unsigned)
     with ZipFile(unsigned, 'a', ZIP_DEFLATED) as z:
         for lib in libs:
             z.write(lib, 'lib/' + lib.parent.name + '/' + lib.name)

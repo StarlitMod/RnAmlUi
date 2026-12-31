@@ -66,7 +66,8 @@ def native(abi, host, demo='aml'):
     suffix = '.exe' if os.name == 'nt' else ''
     cmake = tools / ('cmake' + suffix)
     ndk = sdk() / 'ndk/25.2.9519653'
-    folder = BUILD / ('host' if host else demo) / abi
+    host_dir = 'cpp-catalog-host' if demo == 'cpp-catalog' else 'host'
+    folder = BUILD / (host_dir if host else demo) / abi
     package, prefix, _ = DEMOS[demo]
     source = ROOT / 'demo' / demo
     run(cmake, '-G', 'Ninja', '-S', source, '-B', folder,
@@ -74,7 +75,7 @@ def native(abi, host, demo='aml'):
         f'-DANDROID_ABI={abi}', f'-DCMAKE_TOOLCHAIN_FILE={ndk / "build/cmake/android.toolchain.cmake"}',
         f'-DCMAKE_MAKE_PROGRAM={tools / ("ninja" + suffix)}', f'-DPython3_EXECUTABLE={sys.executable}',
         f'-DRN_UI_SDK={SDK}', f'-DRN_MATERIAL_APK={package}',
-        *([f'-DRN_TEST_HOST={"ON" if host else "OFF"}'] if demo == 'aml' else []))
+        *([f'-DRN_TEST_HOST={"ON" if host else "OFF"}'] if demo in ('aml', 'cpp-catalog') else []))
     run(cmake, '--build', folder, '--parallel', 4)
     name = 'libUiHost.so' if host else f'lib{prefix}{ABIS[abi]}.so'
     file = folder / name
@@ -83,7 +84,7 @@ def native(abi, host, demo='aml'):
         raise ValueError(f'{file}: ELF 架构错误')
     if data.count(package.read_bytes()) != 1:
         raise ValueError(f'{file}: 未找到唯一的组件包')
-    if host:
+    if host and demo == 'aml':
         dest = BUILD / 'hostlibs' / abi
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, dest / name)
@@ -99,7 +100,10 @@ if __name__ == '__main__':
     demos.add_argument('--cpp-demo', dest='demo', action='store_const', const='cpp', help='改为构建纯 C++ 接入示例')
     demos.add_argument('--cpp-catalog', dest='demo', action='store_const', const='cpp-catalog', help='改为构建纯 C++ 组件目录示例')
     cli.set_defaults(demo='aml')
+    cli.add_argument('--cpp-host', action='store_true', help='同时构建双 ARM C++ 目录独立测试 APK')
     args = cli.parse_args()
+    if args.cpp_host and (args.demo != 'cpp-catalog' or args.sdk_only):
+        cli.error('--cpp-host 需要与 --cpp-catalog 一起使用，不能只导出 SDK')
     BUILD.mkdir(exist_ok=True)
     export_sdk(args.check21)
     if args.host_libs or (not args.sdk_only and args.demo == 'aml'):
@@ -123,6 +127,10 @@ if __name__ == '__main__':
             out.write(ROOT / 'third_party/NOTICE.txt', 'NOTICE.txt')
             out.write(package.with_suffix('.dependencies.txt'), 'dependencies.txt')
         print('AML:', archive)
+    if args.cpp_host:
+        for arch in ABIS:
+            native(arch, True, 'cpp-catalog')
+        run(sys.executable, ROOT / 'samples/hosts/empty/build.py', '--cpp-catalog')
     if args.host_libs:
         for arch in [*ABIS, 'x86_64']:
             native(arch, True)

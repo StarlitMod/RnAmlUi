@@ -1,6 +1,8 @@
 #include "RnAmlPanel.h"
 #include "RnAmlUi.h"
+#ifndef RNUI_NATIVE_HOST
 #include <mod/amlmod.h>
+#endif
 #include <android/log.h>
 #include <atomic>
 #include <mutex>
@@ -277,11 +279,15 @@ Panel& Panel::AddResetButton(std::string label, Task fn) {
     return *this;
 }
 
+#ifndef RNUI_NATIVE_HOST
 bool Panel::Show() const {
-    if (!aml || title.empty() || !root->ChildCount() || root->Parent() || !root->Valid()) return false;
-    auto e = aml->GetJNIEnvironment();
-    if (!e) return false;
-    auto context = aml->GetAppContextObject();
+    auto e = aml ? aml->GetJNIEnvironment() : nullptr;
+    return e && Show(e, aml->GetAppContextObject());
+}
+#endif
+
+bool Panel::Show(JNIEnv* e, jobject context) const {
+    if (!e || !context || title.empty() || !root->ChildCount() || root->Parent() || !root->Valid()) return false;
     auto session = std::make_shared<PanelRuntime>();
     session->root = root;
     session->title = title;
@@ -340,11 +346,14 @@ bool Dialog(const std::string& title, const std::string& message, const std::str
     } catch (...) { self->take(id); return false; }
 }
 
-bool Dispose() {
+#ifndef RNUI_NATIVE_HOST
+bool Dispose() { return Dispose(aml ? aml->GetJNIEnvironment() : nullptr); }
+#endif
+
+bool Dispose(JNIEnv* e) {
     std::unique_lock<std::mutex> lock(lifecycle);
     auto session = active;
     if (!session) return true;
-    auto e = aml ? aml->GetJNIEnvironment() : nullptr;
     if (!e || !dispose(e)) return false;
     session->disposed = true;
     if (session->generation) closing.push_back(session);

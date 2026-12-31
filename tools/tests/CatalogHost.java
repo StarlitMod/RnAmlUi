@@ -13,7 +13,7 @@ public final class CatalogHost {
     static native Object dispatch(long id, String method, Object[] args);
     static Class<?> renderer() { return CatalogHost.class; }
     static Class<?> javaBridge() { return CatalogHost.class; }
-    static void initialize(byte[] title, boolean full, boolean open) { assert full && !open; }
+    static void initialize(byte[] title, boolean full, boolean open) { assert full && open; }
     static long gen = 1, prompt;
     static final Map<Long,CatalogHost> nodes = new LinkedHashMap<>();
     long id, parent, click, change, attachListener;

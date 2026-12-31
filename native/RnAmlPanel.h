@@ -20,7 +20,10 @@ public:
         back = std::move(onBack);
         return *this;
     }
+#ifndef RNUI_NATIVE_HOST
     bool Show() const;
+#endif
+    bool Show(JNIEnv* env, jobject context) const;
 private:
     bool fullscreen = false, open = true;
     std::function<bool()> back;
@@ -29,7 +32,10 @@ private:
 };
 
 __attribute__((visibility("hidden"))) Panel CreatePanel(std::string title);
+#ifndef RNUI_NATIVE_HOST
 __attribute__((visibility("hidden"))) bool Dispose();
+#endif
+__attribute__((visibility("hidden"))) bool Dispose(JNIEnv* env);
 __attribute__((visibility("hidden"))) bool Post(std::function<void()> task);
 __attribute__((visibility("hidden"))) bool Dialog(const std::string& title, const std::string& message,
     const std::string& positive, const std::string& negative, std::function<void()> confirmed);
