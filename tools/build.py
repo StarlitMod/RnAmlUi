@@ -27,13 +27,20 @@ def export_sdk(check21):
             for part in (classes / 'dev/rnaml/ui').glob('WindowCompat*.class'):
                 shutil.copy(part, compat)
             base = [p for p in sources if p.name != 'WindowCompat.java']
-            javac([*base, *(ROOT / 'demo/aml/java').rglob('*.java')], tmp / 'api21', 21, [tmp / 'compat'])
-            print('Android 21: UI + Demo OK')
+            javac(base, tmp / 'api21', 21, [tmp / 'compat'])
+            print('Android 21: UI OK')
         library = tmp / 'rn-aml-ui.jar'
         jar(classes, library)
         files = {name: ROOT / name for name in ('native/UiLoader.cpp', 'native/RnAmlUi.h',
                                                 'cmake/RnAmlUi.cmake', 'tools/embed.py')}
         files['lib/rn-aml-ui.jar'] = library
+        for name in ('material/build.gradle', 'material/settings.gradle', 'material/gradle.properties',
+                     'material/AndroidManifest.xml', 'tools/material.py'):
+            files[name] = ROOT / name
+        for folder in ('material/java', 'material/res'):
+            for file in (ROOT / folder).rglob('*'):
+                if file.is_file():
+                    files[file.relative_to(ROOT).as_posix()] = file
         for name in ('README.md', 'docs/接入与原理.md', 'docs/验证与排错.md'):
             files[name] = ROOT / name
         with ZipFile(BUILD / 'RnAmlUi-sdk.zip', 'w', ZIP_DEFLATED) as out:
@@ -55,15 +62,16 @@ def native(abi, host):
         '-DCMAKE_BUILD_TYPE=Release', '-DANDROID_PLATFORM=android-21', '-DANDROID_STL=c++_static',
         f'-DANDROID_ABI={abi}', f'-DCMAKE_TOOLCHAIN_FILE={ndk / "build/cmake/android.toolchain.cmake"}',
         f'-DCMAKE_MAKE_PROGRAM={tools / ("ninja" + suffix)}', f'-DPython3_EXECUTABLE={sys.executable}',
-        f'-DRN_UI_SDK={SDK}', f'-DRN_TEST_HOST={"ON" if host else "OFF"}')
+        f'-DRN_UI_SDK={SDK}', f'-DRN_TEST_HOST={"ON" if host else "OFF"}',
+        f'-DRN_MATERIAL_APK={BUILD / "catalog.apk"}')
     run(cmake, '--build', folder, '--parallel', 4)
     name = 'libUiHost.so' if host else f'libRnUiDemo{ABIS[abi]}.so'
     file = folder / name
     data = file.read_bytes()
     if data[:4] != b'\x7fELF' or int.from_bytes(data[18:20], 'little') != {'arm64-v8a':183, 'armeabi-v7a':40, 'x86_64':62}[abi]:
         raise ValueError(f'{file}: ELF 架构错误')
-    if data.count(b'dex\n035\0') != 1 or b'Ldev/rnaml/demo/DemoPage;' not in data:
-        raise ValueError(f'{file}: 未找到唯一的示例 DEX')
+    if data.count((BUILD / 'catalog.apk').read_bytes()) != 1:
+        raise ValueError(f'{file}: 未找到唯一的组件包')
     if host:
         dest = BUILD / 'hostlibs' / abi
         dest.mkdir(parents=True, exist_ok=True)
@@ -79,6 +87,9 @@ if __name__ == '__main__':
     args = cli.parse_args()
     BUILD.mkdir(exist_ok=True)
     export_sdk(args.check21)
+    if not args.sdk_only or args.host_libs:
+        run(sys.executable, SDK / 'tools/material.py', ROOT / 'demo/aml/java',
+            'dev.rnaml.demo.DemoPage', BUILD / 'catalog.apk')
     if not args.sdk_only:
         files = [native(abi, False) for abi in ABIS]
         with ZipFile(BUILD / 'RnAmlUi-demo.zip', 'w', ZIP_DEFLATED) as out:

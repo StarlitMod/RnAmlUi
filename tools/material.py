@@ -1,0 +1,185 @@
+"""将独立工程的类、服务和资源一起迁移到入口专属包，再交给 D8。"""
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import struct
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
+from embed import run, sdk
+
+ROOT = Path(__file__).resolve().parents[1]
+ROOTS = ('com.google.android.material', 'com.google.common', 'com.google.errorprone',
+         'android.support', 'androidx', 'kotlinx', 'kotlin', 'org.jetbrains', 'org.intellij',
+         'org.jspecify', 'dev.rnaml.ui', 'dev.rnaml.material')
+
+
+def mapping(entry):
+    # 同长度 ASCII 别名使二进制 XML 和资源表的字符串池偏移保持不变。
+    alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+    names = {}
+    for key in ROOTS:
+        seed = hashlib.sha256((entry + ':' + key).encode()).digest()
+        names[key] = ''.join(alphabet[b % (62 if i else 26)] for i,b in enumerate(seed[:len(key)]))
+    if len(set(names.values())) != len(names):
+        raise ValueError('依赖别名重复')
+    return names
+
+
+def renamer(names, sep):
+    table = {k.replace('.', sep).encode()+sep.encode(): v.encode()+sep.encode() for k,v in names.items()}
+    pattern = re.compile(b'|'.join(map(re.escape,table)))
+    return lambda b: pattern.sub(lambda m: table[m[0]], b)
+
+
+def resource_names(data, names):
+    for before, after in names.items():
+        for charset in ('ascii', 'utf-16le'):
+            data = data.replace((before+'.').encode(charset), (after+'.').encode(charset))
+    return data
+
+
+def rewrite_class(data, slash, dot):
+    # 只处理常量池的 UTF8 项，不在字节码或数值常量中搜替换。
+    sizes = {3:4,4:4,5:8,6:8,7:2,8:2,9:4,10:4,11:4,12:4,15:3,16:2,17:4,18:4,19:2,20:2}
+    out = bytearray(data)
+    at, i, count = 10, 1, int.from_bytes(data[8:10], 'big')
+    while i < count:
+        tag = data[at]
+        at += 1
+        if tag == 1:
+            size = int.from_bytes(data[at:at+2], 'big')
+            at += 2
+            out[at:at+size] = dot(slash(data[at:at+size]))
+            at += size
+        else:
+            at += sizes[tag]
+        i += 2 if tag in (5,6) else 1
+    return out
+
+
+def classes(path):
+    if path.is_dir():
+        for f in path.rglob('*.class'):
+            yield f.relative_to(path).as_posix(), f.read_bytes()
+    else:
+        with ZipFile(path) as z:
+            for n in z.namelist():
+                if n.endswith('.class') and not n.startswith('META-INF/') and n != 'module-info.class':
+                    yield n, z.read(n)
+
+
+def types(data):
+    def u(pos): return struct.unpack_from('<I',data,pos)[0]
+    def text(index):
+        pos = u(u(60)+4*index)
+        while data[pos] & 128: pos += 1
+        return data[pos+1:data.index(b'\0',pos+1)]
+    refs = [text(u(u(68)+4*i)) for i in range(u(64))]
+    return refs, {refs[u(u(100)+32*i)] for i in range(u(96))}
+
+
+def verify(file, entry):
+    names = mapping(entry)
+    bridge = names['dev.rnaml.ui'] + '.Ui'
+    defined = set()
+    old = tuple(('L'+key.replace('.','/')+'/').encode() for key in ROOTS)
+    with ZipFile(file) as z:
+        z.getinfo('resources.arsc')
+        for n in z.namelist():
+            if re.fullmatch(r'classes[0-9]*\.dex',n):
+                data = z.read(n)
+                refs, found = types(data)
+                leaks = [s for s in refs if s.lstrip(b'[').startswith(old)]
+                if leaks or defined.intersection(found):
+                    raise ValueError(f'{n} 仍有原始类型或重复定义：{leaks[:4]}')
+                defined.update(found)
+                if any((k+'.').encode() in data for k in ROOTS):
+                    raise ValueError(f'{n} 仍包含原包名字符串')
+            elif n.endswith(('.xml','.arsc')) or n.startswith('META-INF/services/'):
+                data = z.read(n)
+                if resource_names(data,names) != data or any(k+'.' in n for k in ROOTS):
+                    raise ValueError(f'资源未迁移：{n}')
+        allowed = tuple(('L'+root.replace('.','/')+'/').encode() for root in
+                        [*names.values(), entry.rsplit('.',1)[0]])
+        unknown = sorted(t for t in defined if not t.startswith(allowed))
+        if unknown:
+            raise ValueError(f'未隔离的类，请补充依赖包名或将页面放在入口包内：{unknown[:5]}')
+        for cls in (entry,bridge,names['com.google.android.material']+'.button.MaterialButton'):
+            if ('L'+cls.replace('.','/')+';').encode() not in defined:
+                raise ValueError('缺少类定义：'+cls)
+    print(f'{len(defined)} classes, bridge={bridge}, original dependency types=0')
+    return bridge
+
+
+def compare_host(file, host):
+    def definitions(apk):
+        with ZipFile(apk) as z:
+            return set().union(*(types(z.read(n))[1] for n in z.namelist()
+                                 if re.fullmatch(r'classes[0-9]*\.dex', n)))
+    plugin, other = definitions(file), definitions(host)
+    overlap = plugin & other
+    if overlap:
+        raise ValueError(f'宿主与插件存在同名类：{sorted(overlap)[:5]}')
+    print(f'{host.name}: host={len(other)}, plugin={len(plugin)}, overlap=0')
+
+
+def build(pages, entry, output, res=None, host=None):
+    if not re.fullmatch(r'[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+',entry,re.ASCII):
+        raise ValueError('入口必须是完整 Java 类名')
+    if any(entry.startswith(k+'.') for k in ROOTS):
+        raise ValueError('请使用自己的入口包名，不能占用库的命名空间')
+    names = mapping(entry)
+    slash, dot = renamer(names,'/'), renamer(names,'.')
+    project = ROOT / 'material'
+    build_dir = project / 'build'
+    tools = sdk() / 'build-tools/35.0.0'
+    gradle = os.environ.get('GRADLE_BIN') or shutil.which('gradle')
+    if not gradle: raise SystemExit('请将 Gradle 8.8 加入 PATH 或设置 GRADLE_BIN')
+    args = ['-PrnPages='+str(pages.resolve()), '-PrnPackage='+names['dev.rnaml.material']+'.resources']
+    if res: args.append('-PrnRes='+str(res.resolve()))
+    aapt = tools / ('aapt2.exe' if os.name=='nt' else 'aapt2')
+    run(gradle,'-p',project,'assembleRelease','uiClasses','runtimeInventory', *args,
+        '-Pandroid.aapt2FromMavenOverride='+str(aapt),'--no-daemon','--console=plain','--quiet')
+    raw = build_dir / 'outputs/apk/release/RnUiMaterial-release-unsigned.apk'
+    output.parent.mkdir(parents=True,exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as tmp:
+        tmp = Path(tmp)
+        jar = tmp / 'private.jar'
+        with ZipFile(jar,'w') as z:
+            for f in (build_dir/'classpath.txt').read_text(encoding='utf-8').splitlines():
+                for name,data in classes(Path(f)):
+                    new = slash(name.encode()).decode()
+                    if new in z.NameToInfo: raise ValueError('重复定义 '+new)
+                    z.writestr(new,rewrite_class(data,slash,dot))
+        run('java','-Xmx3g','-cp',tools/'lib/d8.jar','com.android.tools.r8.D8','--release',
+            '--min-api',21,'--lib',sdk()/'platforms/android-35/android.jar','--output',tmp,jar)
+        with ZipFile(raw) as src, ZipFile(tmp/'ui.apk','w',ZIP_DEFLATED) as dest:
+            for n in src.namelist():
+                if re.fullmatch(r'classes[0-9]*\.dex',n): continue
+                data = src.read(n)
+                if n.endswith(('.xml','.arsc')): data = resource_names(data,names)
+                if n.startswith('META-INF/services/'):
+                    n, data = dot(n.encode()).decode(), dot(data)
+                if n.startswith(('kotlin/','kotlinx/')): n = slash(n.encode()).decode()
+                dest.writestr(n,data,ZIP_STORED if n=='resources.arsc' else ZIP_DEFLATED)
+            for dex in sorted(tmp.glob('classes*.dex')): dest.write(dex,dex.name)
+        aligned = tmp/'aligned.apk'
+        run(tools/('zipalign.exe' if os.name=='nt' else 'zipalign'), '4', tmp/'ui.apk', aligned)
+        verify(aligned,entry)
+        if host: compare_host(aligned, host)
+        aligned.replace(output)
+    inventory = (build_dir/'runtime.txt').read_text(encoding='utf-8')
+    output.with_suffix('.dependencies.txt').write_text(inventory+'\n'+'\n'.join(f'{k} -> {v}' for k,v in names.items())+'\n',encoding='utf-8')
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('pages',type=Path)
+    parser.add_argument('entry')
+    parser.add_argument('output',type=Path)
+    parser.add_argument('--res',type=Path)
+    parser.add_argument('--host',type=Path,help='对比目标宿主 APK 的全部 DEX 类定义')
+    build(**vars(parser.parse_args()))

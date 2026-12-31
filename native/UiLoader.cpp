@@ -26,12 +26,17 @@ constexpr char abi[] = "x86_64";
 #error Unsupported ABI
 #endif
 
-// 旧版 ART 需要真实文件和独立优化目录。先写临时文件，避免并发启动读到半份 DEX。
+// 资源包和旧版 ART 使用应用私有路径。只读标记在写入前设置，写完再原子发布。
 bool publish(const std::string& dir, const std::string& path) {
     if (mkdir(dir.c_str(), 0700) && errno != EEXIST) return false;
     std::string tmp = dir + "/ui-XXXXXX";
     const int fd = mkstemp(tmp.data());
     if (fd < 0) return false;
+    if (fchmod(fd, 0400) != 0) {
+        close(fd);
+        unlink(tmp.c_str());
+        return false;
+    }
     size_t done = 0;
     while (done < sizeof(kUiDex)) {
         const ssize_t n = write(fd, kUiDex + done, sizeof(kUiDex) - done);
@@ -39,13 +44,13 @@ bool publish(const std::string& dir, const std::string& path) {
         if (n <= 0) break;
         done += n;
     }
-    const bool ready = done == sizeof(kUiDex) && fchmod(fd, 0400) == 0;
+    const bool ready = done == sizeof(kUiDex);
     if (close(fd) == 0 && ready && rename(tmp.c_str(), path.c_str()) == 0) return true;
     unlink(tmp.c_str());
     return false;
 }
 
-jobject legacy(JNIEnv* e, jobject context, jobject parent) {
+jobject fromFile(JNIEnv* e, jobject context, jobject parent, std::string& dex) {
     auto ctx = e->FindClass("android/content/Context");
     auto get = ctx ? e->GetMethodID(ctx, "getCodeCacheDir", "()Ljava/io/File;") : nullptr;
     if (!get) return nullptr;
@@ -60,7 +65,11 @@ jobject legacy(JNIEnv* e, jobject context, jobject parent) {
     if (!chars) return nullptr;
     const auto dir = std::string(chars) + "/rnui-" + kEntry;
     e->ReleaseStringUTFChars(path, chars);
-    const auto dex = dir + "/ui.dex";
+#ifdef RN_MATERIAL_PAYLOAD
+    dex = dir + kPackage;
+#else
+    dex = dir + "/ui.dex";
+#endif
     if (!publish(dir, dex)) return nullptr;
     const auto optimized = dir + "/opt";
     if (mkdir(optimized.c_str(), 0700) && errno != EEXIST) return nullptr;
@@ -96,19 +105,33 @@ bool bind(JNIEnv* e, jobject context, Event callback, const char*& stage) {
     if (!view) return false;
     auto parent = e->CallObjectMethod(view, get);
     if (e->ExceptionCheck() || !parent) return false;
+    std::string path;
+#ifdef RN_MATERIAL_PAYLOAD
+    stage = "Material 资源包";
+    auto loader = fromFile(e, context, parent, path);
+#else
+    constexpr char kBridge[] = "dev.rnaml.ui.Ui";
     stage = api >= 26 ? "内存 DEX" : "私有缓存 DEX";
-    auto loader = api >= 26 ? memory(e, parent) : legacy(e, context, parent);
+    auto loader = api >= 26 ? memory(e, parent) : fromFile(e, context, parent, path);
+#endif
     if (e->ExceptionCheck() || !loader) return false;
     stage = "加载 UI 桥";
     auto cl = e->FindClass("java/lang/ClassLoader");
     auto load = cl ? e->GetMethodID(cl, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
     if (!load) return false;
-    auto name = e->NewStringUTF("dev.rnaml.ui.Ui");
+    auto name = e->NewStringUTF(kBridge);
     if (!name) return false;
     auto ui = static_cast<jclass>(e->CallObjectMethod(loader, load, name));
     if (e->ExceptionCheck() || !ui) return false;
     auto owner = e->CallObjectMethod(ui, get);
     if (e->ExceptionCheck() || !e->IsSameObject(loader, owner)) return false;
+#ifdef RN_MATERIAL_PAYLOAD
+    auto resource = e->GetStaticFieldID(ui, "resourceFile", "Ljava/lang/String;");
+    auto apk = resource ? e->NewStringUTF(path.c_str()) : nullptr;
+    if (!apk) return false;
+    e->SetStaticObjectField(ui, resource, apk);
+    if (e->ExceptionCheck()) return false;
+#endif
     stage = "注册事件";
     JNINativeMethod methods[] = {{"event", "(II)I", reinterpret_cast<void*>(callback)}};
     if (e->RegisterNatives(ui, methods, 1) != JNI_OK) return false;

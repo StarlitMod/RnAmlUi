@@ -20,7 +20,7 @@ public final class MaterialContext extends ContextThemeWrapper {
         String path = Ui.resourceFile;
         if (path == null) throw new IllegalStateException("当前插件未嵌入 Material 资源");
         ApplicationInfo info = new ApplicationInfo();
-        info.packageName = "dev.rnaml.material";
+        info.packageName = R.class.getName().replaceFirst("\\.R$", ".resources");
         info.uid = android.os.Process.myUid();
         info.sourceDir = info.publicSourceDir = path;
         try {

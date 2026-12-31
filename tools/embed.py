@@ -41,6 +41,29 @@ def embed(src, library, entry, out):
     if not re.fullmatch(r'[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)+', entry, re.ASCII):
         raise SystemExit('ENTRY 必须是页面类的完整包名和类名')
     out.parent.mkdir(exist_ok=True, parents=True)
+    if src.is_file():
+        # 由汇编器直接嵌入构建产物，避免将数 MB 的资源包展开成 C++ 整数列表。
+        import hashlib
+        from material import verify
+        bridge = verify(src, entry)
+        payload = src.read_bytes()
+        name = hashlib.sha256(payload).hexdigest()
+        if any(c in src.resolve().as_posix() for c in ('"', '\n', '\r')):
+            raise SystemExit('组件包路径不能包含引号或换行')
+        out.write_text(f'''#define RN_MATERIAL_PAYLOAD 1
+static constexpr char kEntry[] = "{entry}";
+static constexpr char kPackage[] = "/{name}.apk";
+static constexpr char kBridge[] = "{bridge}";
+extern "C" const unsigned char kUiDex[{len(payload)}];
+asm(R"rn(.pushsection .rodata
+.balign 16
+.local kUiDex
+kUiDex:
+.incbin "{src.resolve().as_posix()}"
+.popsection
+)rn");
+''', encoding='utf-8')
+        return
     with TemporaryDirectory(dir=out.parent) as work:
         tmp = Path(work)
         classes = tmp / 'classes'
