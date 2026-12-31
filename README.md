@@ -22,7 +22,9 @@ Android AML 插件 UI 库和可交互的组件目录。每个插件按进程位�
 | Java 目录 | `python tools/build.py` | `RnAmlUi-demo.zip` | `libRnUiDemo64.so` / `libRnUiDemo32.so` |
 | C++ 目录 | `python tools/build.py --cpp-catalog` | `RnAmlUi-cpp-catalog.zip` | `libRnCatalog64.so` / `libRnCatalog32.so` |
 
-从压缩包的 `mods/` 选 **宿主进程** 对应的文件，按加载器的命名和目录要求安装。64 位手机也可能运行 32 位应用。启动后点浮动入口。首次对照建议分别加载，两个入口的初始位置可能重叠。`--host-libs` 构建的测试宿主仍使用 Java 版。
+从压缩包的 `mods/` 选 **宿主进程** 对应的文件，按加载器的命名和目录要求安装。64 位手机也可能运行 32 位应用。启动后点浮动入口。首次对照建议分别加载，两个入口的初始位置可能重叠。
+
+**直接在手机上对照两版**：运行 `python tools/build.py --cpp-catalog --cpp-host`，安装 `build/cpp-catalog-debug.apk`。首次启动直接打开 C++ 目录，不需要 AML。Java 版用 `python tools/build.py --host-libs` 和 `python samples/hosts/empty/build.py` 生成 `build/empty-debug.apk`。两者包名不同，可以并装。不要安装 `build/cpp-catalog.apk`，它只是嵌入 SO 的组件包。
 
 ## 构建
 
