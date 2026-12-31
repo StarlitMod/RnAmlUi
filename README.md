@@ -15,12 +15,14 @@ Android AML 插件 UI 库和可交互的组件目录。每个插件按进程位�
 
 目录有 16 类、42 个示例，保留手绘缩略图。示例使用 Google Material Components for Android 1.13.0 的 View 控件，列表等组合示例也使用框架布局和 AndroidX。目录不等于所有公开属性的测试清单。开发者直接使用上游控件 API，编译时自动迁移包名。
 
-使用 AML 时，从 `build/RnAmlUi-demo.zip` 选 **宿主进程** 对应的文件，按加载器的命名和目录要求安装。启动后点浮动入口。64 位手机也可能运行 32 位应用。
+两份目录各有自己的 AML 入口。原版 `demo/aml` 用 Java 组装页面；`demo/cpp-catalog` 用 C++ 组装控件、绘制缩略图、导航并处理事件。两者共用示例文案、加号图标和 SDK。C++ 版不编译原版的 Java 页面，仍由插件内的 Java 桥调用 Android 和 Material 控件。
 
-| 进程 | 文件 |
-| --- | --- |
-| arm64-v8a | `mods/libRnUiDemo64.so` |
-| armeabi-v7a | `mods/libRnUiDemo32.so` |
+| 实现 | 构建命令 | `build/` 下的压缩包 | ARM64 / ARM32 |
+| --- | --- | --- | --- |
+| Java 目录 | `python tools/build.py` | `RnAmlUi-demo.zip` | `libRnUiDemo64.so` / `libRnUiDemo32.so` |
+| C++ 目录 | `python tools/build.py --cpp-catalog` | `RnAmlUi-cpp-catalog.zip` | `libRnCatalog64.so` / `libRnCatalog32.so` |
+
+从压缩包的 `mods/` 选 **宿主进程** 对应的文件，按加载器的命名和目录要求安装。64 位手机也可能运行 32 位应用。启动后点浮动入口。首次对照建议分别加载，两个入口的初始位置可能重叠。`--host-libs` 构建的测试宿主仍使用 Java 版。
 
 ## 构建
 
@@ -38,7 +40,7 @@ python tools/build.py
 
 ## 只写 C++ 的 AML 面板
 
-在仓库根目录运行 `python tools/build.py --cpp-demo`。`build/RnAmlUi-cpp-demo.zip` 内的 `libRnPanel64.so` 和 `libRnPanel32.so` 按进程位数选一个。首次挂载自动展开，拖动标题移动，收起后点浮动入口重开。改动音量后点「查看设置」，再点「恢复默认」对照结果。示例只操作自己的设置，不修改游戏音频。
+在仓库根目录运行 `python tools/build.py --cpp-demo`。`build/RnAmlUi-cpp-demo.zip` 内的 `libRnPanel64.so` 和 `libRnPanel32.so` 按进程位数选一个。首次挂载自动展开，拖动标题移动，收起后点浮动入口重开。「混音」页有两份独立的音量控件，关闭某一路时只禁用该路滑杆。「预设」页可输入名称、添加复选项和清空列表；「外观」页可点按自绘色块、选字号和打分。示例只操作自身状态，不修改游戏音频。
 
 已有 AML 插件解压 SDK 至 `vendor/RnAmlUi`，选一个唯一的入口全名，由工具生成页面：
 
@@ -74,6 +76,27 @@ ON_MOD_UNLOAD() { UI::Dispose(); }
 ```
 
 完整示例见 `demo/cpp/Plugin.cpp`。面板声明和事件写在 C++，SDK 内部仍使用独立的官方 Material View 和 JNI。仅改控件文字、范围或业务逻辑时只需重编 SO。每个 SO 同时支持一个面板，回调在 Android 主线程执行，按值捕获需要保留的数据。详见 [接入与原理](docs/接入与原理.md)。
+
+### 继承、组合与联动
+
+同一面板可以混用上面的便捷方法和下面的对象接口。`Add<T>` 返回实际派生对象，修改属性会同步到对应的 Android 控件。
+
+```cpp
+class CounterButton : public UI::Button {
+    int count = 0;
+public:
+    CounterButton() : Button("添加") {}
+    void OnClick() override { SetText("已添加 " + std::to_string(++count)); }
+};
+
+// 在 ON_MOD_LOAD 中，panel.Show() 之前：
+auto column = panel.Add<UI::Column>();
+auto button = column->Add<CounterButton>();
+column->Add<UI::Switch>("允许添加", true)->SetOnCheckedChangeListener(
+    [button](bool on) { button->SetEnabled(on); });
+```
+
+还可以继承 `UI::JavaView` 包装已有 Android 控件，或继承 `UI::View` 处理绘制和触摸。`demo/cpp/Plugin.cpp` 的 `Rating` 用接口代理监听系统评分控件，`AddPreset` 直接调用 Gson。编译这份完整示例时，给上面的 `material.py --cpp` 命令追加 `--dependency com.google.code.gson:gson:2.10.1 --relocate com.google.gson`。使用仓库 `--cpp-demo` 命令会自动传入。升级自旧版 C++ 面板时应重新生成 `panel.apk`。
 
 ## 自定义 Java 页面
 
