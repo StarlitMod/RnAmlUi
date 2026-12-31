@@ -41,7 +41,8 @@ def export_sdk(check21):
             for file in (ROOT / folder).rglob('*'):
                 if file.is_file():
                     files[file.relative_to(ROOT).as_posix()] = file
-        for name in ('README.md', 'docs/接入与原理.md', 'docs/验证与排错.md'):
+        for name in ('README.md', 'docs/接入与原理.md', 'docs/验证与排错.md',
+                     'third_party/Apache-2.0.txt', 'third_party/NOTICE.txt'):
             files[name] = ROOT / name
         with ZipFile(BUILD / 'RnAmlUi-sdk.zip', 'w', ZIP_DEFLATED) as out:
             for name, path in files.items():
@@ -96,6 +97,9 @@ if __name__ == '__main__':
             for file in files:
                 out.write(file, 'mods/' + file.name)
             out.write(ROOT / 'third_party/aml/LICENSE', 'AML-LICENSE.txt')
+            out.write(ROOT / 'third_party/Apache-2.0.txt', 'Apache-2.0.txt')
+            out.write(ROOT / 'third_party/NOTICE.txt', 'NOTICE.txt')
+            out.write(BUILD / 'catalog.dependencies.txt', 'dependencies.txt')
         print('AML:', BUILD / 'RnAmlUi-demo.zip')
     if args.host_libs:
         for arch in [*ABIS, 'x86_64']:

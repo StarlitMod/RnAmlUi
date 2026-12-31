@@ -1,0 +1,15 @@
+RnAmlUi 第三方组件及修改说明
+
+Material 组件包使用以下项目的二进制发行物，确切版本以同包 dependencies.txt 为准：
+- Material Components for Android：Google / Material Components for Android contributors
+- AndroidX（包括 AppCompat）、旧版支持库兼容代码：The Android Open Source Project
+- Guava ListenableFuture、Error Prone annotations：Google / 各项目贡献者
+- Kotlin 标准库、kotlinx.coroutines、JetBrains annotations：JetBrains / 各项目贡献者
+- JSpecify annotations：JSpecify contributors
+
+上述 Maven 依赖的项目许可为 Apache License 2.0，见 Apache-2.0.txt。
+RnAmlUi 对随包类、类名引用、资源及服务描述进行了命名空间迁移，使用 D8 转换字节码并重新封装为插件内置资源包。原项目未为本改造提供背书。
+再分发时请随附本说明、实际依赖清单、许可全文和上游要求保留的声明。变更依赖后需重新核对。
+
+AML 示例另使用 AndroidModLoader 公开接口头，许可见 AML-LICENSE.txt。
+本说明不为 RnAmlUi 自有代码指定许可。
