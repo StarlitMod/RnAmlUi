@@ -30,15 +30,43 @@ def mapping(entry):
 
 def renamer(names, sep):
     table = {k.replace('.', sep).encode()+sep.encode(): v.encode()+sep.encode() for k,v in names.items()}
-    pattern = re.compile(b'|'.join(map(re.escape,table)))
+    # JVM 类型描述符前会有 L，方法参数还可能紧跟基本类型；不要替换业务包中间的同名片段。
+    boundary = rb'(?<![\w$./])' if sep == '.' else rb'(?:(?<![\w$./])|(?<=L))'
+    pattern = re.compile(boundary + b'(?:' + b'|'.join(map(re.escape,table)) + b')')
     return lambda b: pattern.sub(lambda m: table[m[0]], b)
 
 
 def resource_names(data, names):
-    for before, after in names.items():
-        for charset in ('ascii', 'utf-16le'):
-            data = data.replace((before+'.').encode(charset), (after+'.').encode(charset))
-    return data
+    # 仅遍历二进制 XML 或 ARSC 顶层字符串池。长度前缀可能恰好是字母或数字。
+    dot = renamer(names, '.')
+    if not data.startswith((b'\x03\0', b'\x02\0')):
+        return dot(data)
+    out = bytearray(data)
+    pos = struct.unpack_from('<H', data, 2)[0]
+    while pos < len(data):
+        kind, header, size = struct.unpack_from('<HHI', data, pos)
+        if header < 8 or size < header or pos + size > len(data):
+            raise ValueError('资源块长度错误')
+        if kind == 1:
+            count, _, flags, start = struct.unpack_from('<4I', data, pos+8)
+            for i in range(count):
+                at = pos + start + struct.unpack_from('<I', data, pos+header+4*i)[0]
+                if flags & 0x100:
+                    at += 2 if data[at] & 128 else 1
+                    at += 2 if data[at] & 128 else 1
+                    end = data.index(b'\0', at, pos+size)
+                    out[at:end] = dot(data[at:end])
+                else:
+                    length = struct.unpack_from('<H', data, at)[0]
+                    at += 2
+                    if length & 0x8000:
+                        length = ((length & 0x7fff) << 16) | struct.unpack_from('<H',data,at)[0]
+                        at += 2
+                    end = at + 2*length
+                    text = data[at:end].decode('utf-16le','surrogatepass')
+                    out[at:end] = dot(text.encode('utf8','surrogatepass')).decode('utf8','surrogatepass').encode('utf-16le','surrogatepass')
+        pos += size
+    return out
 
 
 def rewrite_class(data, slash, dot):
@@ -71,13 +99,16 @@ def classes(path):
                     yield n, z.read(n)
 
 
+def dex_text(data, index):
+    table = struct.unpack_from('<I', data, 60)[0]
+    pos = struct.unpack_from('<I', data, table+4*index)[0]
+    while data[pos] & 128: pos += 1
+    return data[pos+1:data.index(b'\0',pos+1)]
+
+
 def types(data):
     def u(pos): return struct.unpack_from('<I',data,pos)[0]
-    def text(index):
-        pos = u(u(60)+4*index)
-        while data[pos] & 128: pos += 1
-        return data[pos+1:data.index(b'\0',pos+1)]
-    refs = [text(u(u(68)+4*i)) for i in range(u(64))]
+    refs = [dex_text(data,u(u(68)+4*i)) for i in range(u(64))]
     return refs, {refs[u(u(100)+32*i)] for i in range(u(96))}
 
 
@@ -96,8 +127,11 @@ def verify(file, entry):
                 if leaks or defined.intersection(found):
                     raise ValueError(f'{n} 仍有原始类型或重复定义：{leaks[:4]}')
                 defined.update(found)
-                if any((k+'.').encode() in data for k in ROOTS):
-                    raise ValueError(f'{n} 仍包含原包名字符串')
+                dot = renamer(names, '.')
+                for i in range(struct.unpack_from('<I',data,56)[0]):
+                    text = dex_text(data,i)
+                    if dot(text) != text:
+                        raise ValueError(f'{n} 仍包含原包名字符串：{text[:120]}')
             elif n.endswith(('.xml','.arsc')) or n.startswith('META-INF/services/'):
                 data = z.read(n)
                 if resource_names(data,names) != data or any(k+'.' in n for k in ROOTS):
@@ -162,7 +196,8 @@ def build(pages, entry, output, res=None, host=None):
                 data = src.read(n)
                 if n.endswith(('.xml','.arsc')): data = resource_names(data,names)
                 if n.startswith('META-INF/services/'):
-                    n, data = dot(n.encode()).decode(), dot(data)
+                    service = n[len('META-INF/services/'):]
+                    n, data = 'META-INF/services/' + dot(service.encode()).decode(), dot(data)
                 if n.startswith(('kotlin/','kotlinx/')): n = slash(n.encode()).decode()
                 dest.writestr(n,data,ZIP_STORED if n=='resources.arsc' else ZIP_DEFLATED)
             for dex in sorted(tmp.glob('classes*.dex')): dest.write(dex,dex.name)
